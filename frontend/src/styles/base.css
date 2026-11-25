@@ -1,0 +1,203 @@
+/*
+ * Base typography, reset, focus indicators, and ledger utilities.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 100%;
+  background-color: var(--color-ledger-mint);
+  color: var(--color-ink);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  font-family: var(--font-body);
+  font-size: var(--text-base);
+  font-weight: 400;
+  line-height: var(--leading-body);
+  color: var(--color-ink);
+  background-color: var(--color-ledger-mint);
+  text-rendering: optimizeLegibility;
+}
+
+/* Headings: Zilla Slab 600-700, sentence case, line-height 1.2 */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-weight: 700;
+  line-height: var(--leading-heading);
+  color: var(--color-ink);
+}
+
+h1 {
+  font-size: var(--text-xl);
+}
+
+h2 {
+  font-size: var(--text-lg);
+  font-weight: 600;
+}
+
+h3 {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+h4 {
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+
+p {
+  margin: 0;
+  max-width: var(--measure-prose);
+}
+
+a {
+  color: var(--color-wall-teal);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+a:hover {
+  color: var(--surface-teal-hover);
+}
+
+/* Form controls: NEVER < 16px, inherit Hanken Grotesk */
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  font-size: max(1rem, 1em);
+  line-height: var(--leading-body);
+  color: var(--color-ink);
+}
+
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--color-wall-teal);
+}
+
+/* Accessible focus indicators */
+:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+[inert],
+[inert] * {
+  opacity: 0.55;
+  cursor: default;
+  user-select: none;
+}
+
+/* Visually hidden utility (per modern-web-guidance accessibility guide) */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.skip-link {
+  position: fixed;
+  inset-block-start: var(--space-2);
+  inset-inline-start: var(--space-2);
+  z-index: 1000;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-button);
+  background-color: var(--color-wall-teal);
+  color: var(--color-paper);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.skip-link:hover {
+  color: var(--color-paper);
+}
+
+/* Typography utilities */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.text-muted {
+  color: var(--color-muted-ink);
+}
+
+.text-sm {
+  font-size: var(--text-xs);
+}
+
+.prose {
+  max-width: var(--measure-prose);
+}
+
+/* Motion keyframes — ONLY stamp-press (200ms) and short dialog fade (150ms) */
+@keyframes stamp-press {
+  0% {
+    transform: scale(1.12);
+    opacity: 0.72;
+  }
+  65% {
+    transform: scale(0.96);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes rubber-stamp-press {
+  0% {
+    transform: rotate(-6deg) scale(1.14);
+    opacity: 0.7;
+  }
+  65% {
+    transform: rotate(-6deg) scale(0.96);
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(-6deg) scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes dialog-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

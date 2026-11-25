@@ -1,35 +1,37 @@
-# Contributing
+# Contributing to Rizwill Apartelle — Boarding House Management System
 
-## Branch Naming
-- Features: `feature/<issue-number>-<short-name>`
-- Fixes: `fix/<issue-number>-<short-name>`
-- Docs: `docs/<short-name>`
+Repository: https://github.com/xyrexantallan/Rizwill-Apartelle-Management-System  
+Trello Board: https://trello.com/b/7Hx5t615/rizwill-apartelle-boarding-house-management-system
 
-Examples:
-- `feature/12-tenant-crud`
-- `fix/34-meter-validation`
-- `docs/tech-stack-section`
+## Branching Model
 
-## Commits
-Use conventional commit prefixes:
-- `feat:` — new feature
-- `fix:` — bug fix
-- `docs:` — documentation
-- `chore:` — setup, config, dependencies
-- `test:` — tests only
+- **`main`**: Always holds stable, reviewed, and tested code (protected branch — do not push directly to `main`).
+- **Feature branches**: `feature/<issue-or-card>-<short-name>` (e.g., `feature/auth-01-login`, `feature/vis-01-checkin-screening`, `feature/bill-01-monthly-billing`).
+- **Bug-fix branches**: `fix/<issue-or-card>-<short-name>` (e.g., `fix/bill-03-ref-check`, `fix/nav-scroll-reset`).
 
-Reference the related issue number:
-- `feat(#12): implement tenant CRUD`
-- `fix(#34): correct meter reading validation`
+## Commit Convention
 
-## Pull Requests
-1. Open PR against `main`.
-2. Reference the issue with `Closes #<number>` in the description.
-3. Assign a peer reviewer (not yourself).
-4. Wait for approval and pass all checks before merging.
+Use [Conventional Commits](https://www.conventionalcommits.org/) linked to the corresponding Trello card / GitHub issue:
 
-## Rules
-- Never commit `.env` or real secrets.
-- Every task needs an owner and acceptance criteria before it enters "In Progress."
-- Every feature must be reviewed by a different team member before merging.
-- Every change to `main` must go through a pull request.
+- `feat(<scope>): <short imperative summary>` — new feature or capability
+- `fix(<scope>): <short imperative summary>` — bug fix
+- `chore(<scope>): <short imperative summary>` — project setup, configuration, maintenance
+- `test(<scope>): <short imperative summary>` — adding or expanding automated tests
+- `docs(<scope>): <short imperative summary>` — documentation updates
+
+## Pull Request & Review Workflow
+
+1. Pull the latest `main` before starting work (`git checkout main && git pull origin main`).
+2. Create your `feature/...` or `fix/...` branch and implement only the scoped card/issue changes.
+3. Run verification checks before pushing:
+   ```powershell
+   cd backend; .\mvnw.cmd test
+   cd frontend; npm run lint; npm run build
+   ```
+4. Open a Pull Request targeting `main`, reference the Trello card URL / GitHub issue, and assign at least one peer reviewer from the team.
+5. Merge only after checks pass and peer review is approved.
+
+## Security Rules
+
+- **Never commit real secrets** (`.env`, database passwords, JWT production secrets, SMTP credentials, OAuth `credentials.json`, or `token.json`).
+- Keep `.env.example` strictly limited to placeholder values.
