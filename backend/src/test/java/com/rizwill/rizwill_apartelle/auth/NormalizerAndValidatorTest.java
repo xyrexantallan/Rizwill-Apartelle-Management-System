@@ -1,0 +1,69 @@
+package com.rizwill.rizwill_apartelle.auth;
+
+import java.math.BigDecimal;
+
+import com.rizwill.rizwill_apartelle.Common.BusinessRuleException;
+import com.rizwill.rizwill_apartelle.Common.MoneyUtils;
+import com.rizwill.rizwill_apartelle.Common.NameNormalizer;
+import com.rizwill.rizwill_apartelle.Common.PhoneNormalizer;
+import com.rizwill.rizwill_apartelle.Service.PasswordValidator;
+import org.junit.jupiter.api.Test;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class NormalizerAndValidatorTest {
+
+	@Test
+	void phoneNormalizerStandardizesAndDetectsFakeNumbers() {
+		assertThat(PhoneNormalizer.normalize("+63 917-452-8831")).isEqualTo("09174528831");
+		assertThat(PhoneNormalizer.normalize("639174528831")).isEqualTo("09174528831");
+		assertThat(PhoneNormalizer.normalize("(0917) 452.8831")).isEqualTo("09174528831");
+		assertThat(PhoneNormalizer.isValidPhMobile("+639174528831")).isTrue();
+		assertThat(PhoneNormalizer.isValidPhMobile("08174528831")).isFalse();
+
+		assertThat(PhoneNormalizer.isObviouslyFake("09174528831")).isFalse();
+		assertThat(PhoneNormalizer.isObviouslyFake("09111111111")).isTrue();
+		assertThat(PhoneNormalizer.isObviouslyFake("09121212121")).isTrue();
+		assertThat(PhoneNormalizer.isObviouslyFake("09123456789")).isTrue();
+		assertThat(PhoneNormalizer.isObviouslyFake("09987654321")).isTrue();
+		assertThat(PhoneNormalizer.isObviouslyFake("09170000000")).isTrue();
+
+		assertThat(PhoneNormalizer.maskPhone("+639174528831")).isEqualTo("0917 ••• 8831");
+		assertThat(PhoneNormalizer.hammingDistance("09174528831", "09174528832")).isEqualTo(1);
+		assertThatThrownBy(() -> PhoneNormalizer.normalizeAndValidate("09123456789", "Contact number"))
+				.isInstanceOf(BusinessRuleException.class);
+	}
+
+	@Test
+	void nameNormalizerStripsAccentsSuffixesAndChecksSimilarity() {
+		assertThat(NameNormalizer.normalize("Dela Cruz, José Niño Jr.")).isEqualTo("jose nino dela cruz");
+		assertThat(NameNormalizer.normalize("  Maria   Santos III ")).isEqualTo("maria santos");
+		assertThat(NameNormalizer.countParts("Juan Dela Cruz")).isEqualTo(3);
+
+		assertThat(NameNormalizer.isSimilar("juan dela cruz", "juan santos dela cruz")).isTrue();
+		assertThat(NameNormalizer.isSimilar("maria clara", "maria klara")).isTrue();
+		assertThat(NameNormalizer.isSimilar("juan cruz", "pedro reyes")).isFalse();
+	}
+
+	@Test
+	void moneyUtilsScalesAndFormatsPeso() {
+		assertThat(MoneyUtils.scale(new BigDecimal("1234.567"))).isEqualByComparingTo("1234.57");
+		assertThat(MoneyUtils.formatPeso(new BigDecimal("5000"))).isEqualTo("₱5,000.00");
+		assertThat(MoneyUtils.formatPeso(new BigDecimal("-250.5"))).isEqualTo("-₱250.50");
+	}
+
+	@Test
+	void passwordValidatorEnforcesAllRules() {
+		assertThat(PasswordValidator.isValid("Strong@1")).isTrue();
+		assertThat(PasswordValidator.isValid("Short@1")).isFalse();
+		assertThat(PasswordValidator.isValid("lowercase@1")).isFalse();
+		assertThat(PasswordValidator.isValid("UPPERCASE@1")).isFalse();
+		assertThat(PasswordValidator.isValid("NoDigits@!")).isFalse();
+		assertThat(PasswordValidator.isValid("NoSpecial123")).isFalse();
+
+		assertThatThrownBy(() -> PasswordValidator.validate("weakpass"))
+				.isInstanceOf(BusinessRuleException.class)
+				.hasMessageContaining("at least 8 characters");
+	}
+}

@@ -1,21 +1,25 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { KeyTag } from './components';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AppLayout, AppShell } from './components';
+import { AuthProvider, RequireAuth } from './context/AuthContext';
+import { LoginPage } from './pages/LoginPage';
 export function App() {
     return (<BrowserRouter>
-      <Routes>
-        <Route path="*" element={<main className="auth-page">
-              <div className="auth-sheet">
-                <div className="auth-key-rack" aria-hidden="true">
-                  <KeyTag roomNumber="101" status="OCCUPIED" size="sm"/>
-                  <KeyTag roomNumber="102" status="AVAILABLE" size="sm"/>
-                </div>
-                <header className="auth-header">
-                  <h1 className="auth-wordmark">Rizwill Apartelle</h1>
-                  <p className="auth-subtitle">Project foundation initialized. Feature modules load incrementally.</p>
-                </header>
-              </div>
-            </main>}/>
-      </Routes>
+      <AuthProvider>
+        <Routes>
+          {/* Public authentication routes */}
+          <Route path="/login" element={<LoginPage />}/>
+
+          {/* Authenticated routes share one persistent AppLayout so the sidebar never remounts */}
+          <Route path="/" element={<Navigate to="/dashboard" replace/>}/>
+          <Route element={<RequireAuth>
+                <AppLayout />
+              </RequireAuth>}>
+            <Route path="/dashboard" element={<AppShell title="Today at Rizwill" subtitle="Module under development"><p className="text-muted">Feature modules are added incrementally by card.</p></AppShell>}/>
+          </Route>
+
+          <Route path="*" element={<Navigate to="/dashboard" replace/>}/>
+        </Routes>
+      </AuthProvider>
     </BrowserRouter>);
 }
 export default App;

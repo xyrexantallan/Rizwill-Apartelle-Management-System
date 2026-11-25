@@ -1,4 +1,5 @@
 export { AlertBanner } from './AlertBanner';
+export { AppLayout, AppShell } from './AppShell';
 export { ConfirmDialog } from './ConfirmDialog';
 export { EmptyState } from './EmptyState';
 export { FormField } from './FormField';
