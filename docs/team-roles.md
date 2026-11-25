@@ -1,20 +1,17 @@
-# Team Roles
+# Team Roles & Ownership — Rizwill Apartelle
 
-| Member | Assigned Feature | Primary Tables | Reviewer For |
-| :--- | :--- | :--- | :--- |
-| Xyrex Antallan | Tenant Management | tenants, assignments | Lance Aropo |
-| Lance Aropo | Room Management | rooms, meter_readings | Jose Alejandro Mata] |
-| Jose Alejandro Mata | Billing & Payments | invoices, invoice_line_items, payments | Xyrex Antallan |
+Repository: https://github.com/xyrexantallan/Rizwill-Apartelle-Management-System  
+Trello Board: https://trello.com/b/7Hx5t615/rizwill-apartelle-boarding-house-management-system
 
-## Shared Responsibilities
-- All members: pull request reviews, sprint planning, demo preparation.
-- All members: daily standup at 9:00 PM.
+## Team Roster & Feature Ownership
 
-## Unassigned Modules
-- Maintenance Requests: handled by whichever member has capacity, tracked as a shared card.
-- System tables (users, settings, audit_logs, notifications): set up once by [Name 1] and shared.
+| Developer | Primary Feature Ownership | Shared Responsibilities |
+|---|---|---|
+| **Xyrex Antallan** | Visitors & Blocklist (`VIS-01`, `VIS-02`, `VIS-03`) | Project Setup (`SETUP-01`), Authentication (`AUTH-01` – `AUTH-04`), Dashboard & Shell (`DASH-01`), Rooms & Tenants |
+| **Lance Christian Aropo** | Repairs & Approvals / Maintenance (`MAINT-01`, `MAINT-02`, `MAINT-03`) | Authentication, Dashboard, Rooms (`ROOM-01`), Tenants (`TEN-02`), Accounts & Audit Trail |
+| **Jose Alejandro Mata (Andro Mata)** | Billing, Payments, Overdue Bills, Receipts & Statements (`BILL-01` – `BILL-04`) | Authentication (`AUTH-03`), Dashboard, Rooms, Tenants (`TEN-01`), Accounts & Audit Trail |
 
-## Communication
-- Team chat: [platform]
-- Trello board: [link](https://trello.com/invite/b/6ac71e8edf06c097020b5963/ATTI2771b646fc6d8af5a49236c7b3b3fddfFEEF14D4/tirahan-boarding-house-management-system)
-- GitHub repo: [link](https://github.com/xyrexantallan/Tirahan)
+## Review Matrix
+
+- Every Pull Request into `main` requires at least **one peer reviewer** before merge.
+- Feature owners cross-review each other's modules (for example: Visitors PRs reviewed by Lance or Andro; Maintenance PRs reviewed by Xyrex or Andro; Billing/Payments PRs reviewed by Xyrex or Lance) alongside passing backend integration tests and frontend lint/build checks.

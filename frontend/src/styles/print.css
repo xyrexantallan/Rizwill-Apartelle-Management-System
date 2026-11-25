@@ -1,0 +1,132 @@
+/*
+ * Print stylesheet for official receipts, billing statements, and reports.
+ * Hides navigation chrome and interactive controls; renders crisp black-on-white
+ * with rubber stamps preserved and clearly legible.
+ */
+
+@media print {
+  @page {
+    margin: 16mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 12pt;
+  }
+
+  .app-sidebar,
+  .app-bottom-nav,
+  .sheet-quick-actions,
+  .sheet-header-actions,
+  .skip-link,
+  .no-print,
+  .pagination,
+  .filter-bar,
+  .modal-close-btn,
+  button:not(.print-keep),
+  dialog {
+    display: none !important;
+  }
+
+  .app-layout {
+    display: block !important;
+    min-height: auto !important;
+  }
+
+  .app-main {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  .ledger-sheet,
+  .app-sheet {
+    border: none !important;
+    border-left: none !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+    box-shadow: none !important;
+  }
+
+  .sheet-header {
+    border-bottom: 1.5pt solid #000000 !important;
+    padding-bottom: 8pt !important;
+    margin-bottom: 12pt !important;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  p,
+  span,
+  td,
+  th,
+  dt,
+  dd,
+  li,
+  a {
+    color: #000000 !important;
+  }
+
+  a {
+    text-decoration: none !important;
+  }
+
+  .data-table-wrapper {
+    overflow: visible !important;
+    max-block-size: none !important;
+    border: none !important;
+  }
+
+  .data-table,
+  table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+
+  .data-table th,
+  .data-table td,
+  table th,
+  table td {
+    border-bottom: 0.75pt solid #000000 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding: 6pt 4pt !important;
+  }
+
+  .data-table thead th,
+  table thead th {
+    border-bottom: 1.5pt solid #000000 !important;
+  }
+
+  .status-chip {
+    background: #ffffff !important;
+    border: 0.75pt solid #000000 !important;
+    color: #000000 !important;
+  }
+
+  .rubber-stamp {
+    display: inline-flex !important;
+    visibility: visible !important;
+    border-color: #000000 !important;
+    color: #000000 !important;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .rubber-stamp::after {
+    border-color: #000000 !important;
+  }
+
+  .key-tag {
+    background: #ffffff !important;
+    border: 1pt solid #000000 !important;
+    color: #000000 !important;
+  }
+}

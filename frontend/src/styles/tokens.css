@@ -1,0 +1,90 @@
+/*
+ * Rizwill Apartelle Design System Tokens
+ *
+ * STRICT PALETTE: Exactly 9 colors defined once here.
+ * All subtle tinted surfaces, hover states, and shadows are derived via
+ * color-mix(in srgb, ...) from these 9 palette tokens only.
+ */
+
+:root {
+  /* Core 9-color palette */
+  --color-ledger-mint: #E9F1E6;
+  --color-paper: #FCFDFB;
+  --color-ruled-line: #CBDCC8;
+  --color-wall-teal: #1B5E58;
+  --color-ink: #18233A;
+  --color-muted-ink: #51607A;
+  --color-brass: #C9971C; /* FILL OR BORDER ONLY — never text on light backgrounds */
+  --color-stamp-red: #B3261E;
+  --color-stamp-green: #2F7A4D;
+
+  /* Derived surfaces composed exclusively from the 9 palette colors */
+  --surface-brass-tint: color-mix(in srgb, var(--color-brass) 14%, var(--color-paper));
+  --surface-brass-subtle: color-mix(in srgb, var(--color-brass) 8%, var(--color-paper));
+  --surface-red-tint: color-mix(in srgb, var(--color-stamp-red) 9%, var(--color-paper));
+  --surface-green-tint: color-mix(in srgb, var(--color-stamp-green) 10%, var(--color-paper));
+  --surface-teal-tint: color-mix(in srgb, var(--color-wall-teal) 9%, var(--color-paper));
+  --surface-mint-subtle: color-mix(in srgb, var(--color-ledger-mint) 60%, var(--color-paper));
+  --surface-teal-hover: color-mix(in srgb, var(--color-wall-teal) 84%, var(--color-ink));
+  --surface-red-hover: color-mix(in srgb, var(--color-stamp-red) 84%, var(--color-ink));
+  --surface-sidebar-hover: color-mix(in srgb, var(--color-paper) 10%, var(--color-wall-teal));
+  --surface-sidebar-active: color-mix(in srgb, var(--color-paper) 16%, var(--color-wall-teal));
+  --surface-sidebar-divider: color-mix(in srgb, var(--color-paper) 18%, var(--color-wall-teal));
+  --surface-backdrop: color-mix(in srgb, var(--color-ink) 48%, transparent);
+
+  /* Typography */
+  --font-heading: 'Zilla Slab', Georgia, 'Times New Roman', serif;
+  --font-body: 'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+  /* Modular scale (~1.25 ratio): 13, 16, 20, 25, 31, 39 */
+  --text-xs: 0.8125rem;   /* 13px */
+  --text-base: 1rem;      /* 16px */
+  --text-md: 1.25rem;     /* 20px */
+  --text-lg: 1.5625rem;   /* 25px */
+  --text-xl: 1.9375rem;   /* 31px */
+  --text-2xl: 2.4375rem;  /* 39px */
+
+  --leading-heading: 1.2;
+  --leading-body: 1.5;
+  --measure-prose: 70ch;
+
+  /* 8px spacing grid */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 16px;
+  --space-4: 24px;
+  --space-5: 32px;
+  --space-6: 40px;
+  --space-7: 48px;
+  --space-8: 64px;
+
+  /* Radii by role */
+  --radius-key-tag: 10px;
+  --radius-button: 8px;
+  --radius-input: 6px;
+  --radius-chip: 4px;
+  --radius-dialog: 12px;
+  --radius-sheet: 4px;
+
+  /* Layout dimensions */
+  --sidebar-width: 240px;
+  --bottom-nav-height: 64px;
+  --tap-target-min: 44px;
+
+  /* Shadows — ONLY for floating dialogs and menus */
+  --shadow-dialog:
+    0 14px 36px color-mix(in srgb, var(--color-ink) 20%, transparent),
+    0 2px 8px color-mix(in srgb, var(--color-ink) 10%, transparent);
+  --shadow-menu:
+    0 6px 20px color-mix(in srgb, var(--color-ink) 14%, transparent);
+
+  /* Motion — strictly stamp-press (200ms) and short dialog fade (150ms) */
+  --duration-stamp: 200ms;
+  --duration-dialog: 150ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Focus ring */
+  --focus-ring: 2px solid var(--color-wall-teal);
+  --focus-ring-on-dark: 2px solid var(--color-paper);
+  --focus-offset: 2px;
+}
