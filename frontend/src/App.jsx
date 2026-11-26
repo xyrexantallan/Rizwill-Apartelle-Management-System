@@ -1,13 +1,17 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout, AppShell } from './components';
 import { AuthProvider, RequireAuth } from './context/AuthContext';
+import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { LoginPage } from './pages/LoginPage';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 export function App() {
     return (<BrowserRouter>
       <AuthProvider>
         <Routes>
           {/* Public authentication routes */}
           <Route path="/login" element={<LoginPage />}/>
+          <Route path="/forgot-password" element={<ForgotPasswordPage />}/>
+          <Route path="/reset-password" element={<ResetPasswordPage />}/>
 
           {/* Authenticated routes share one persistent AppLayout so the sidebar never remounts */}
           <Route path="/" element={<Navigate to="/dashboard" replace/>}/>
