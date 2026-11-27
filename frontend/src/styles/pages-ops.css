@@ -1,0 +1,35 @@
+/* Ops pages (Rooms, Tenants, Visitor Log, Blocklist) layout refinements */
+
+.visitor-checkin-form .form-field {
+  margin-block-end: var(--space-2);
+}
+
+.visitor-checkin-extras {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: end;
+  gap: var(--space-3);
+}
+
+.visitor-checkin-extras .form-field {
+  margin-block-end: 0;
+}
+
+.visitor-checkin-extras .checkbox-field {
+  min-height: var(--tap-target-min);
+}
+
+.visitor-checkin-actions {
+  margin-block-start: var(--space-3);
+}
+
+@media (max-width: 767px) {
+  .visitor-checkin-form .form-field {
+    gap: 2px;
+  }
+
+  .visitor-checkin-extras {
+    grid-template-columns: 100px minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+}
