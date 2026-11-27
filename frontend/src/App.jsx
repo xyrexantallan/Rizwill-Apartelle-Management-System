@@ -9,6 +9,7 @@ import { MyAccountPage } from './pages/MyAccountPage';
 import { OverdueBillsPage } from './pages/OverdueBillsPage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { ReceiptPage } from './pages/ReceiptPage';
+import { RepairRequestsPage } from './pages/RepairRequestsPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { RoomsPage } from './pages/RoomsPage';
 import { TenantsPage } from './pages/TenantsPage';
@@ -37,6 +38,7 @@ export function App() {
             <Route path="/overdue" element={<OverdueBillsPage />}/>
             <Route path="/payments" element={<PaymentsPage />}/>
             <Route path="/payments/:id/receipt" element={<ReceiptPage />}/>
+            <Route path="/repairs" element={<RepairRequestsPage />}/>
             <Route path="/users" element={<RequireLandlord><UsersPage /></RequireLandlord>}/>
             <Route path="/audit" element={<RequireLandlord><AuditTrailPage /></RequireLandlord>}/>
             <Route path="/account" element={<MyAccountPage />}/>
