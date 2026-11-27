@@ -7,6 +7,7 @@ import { LoginPage } from './pages/LoginPage';
 import { MyAccountPage } from './pages/MyAccountPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { RoomsPage } from './pages/RoomsPage';
+import { TenantsPage } from './pages/TenantsPage';
 import { UsersPage } from './pages/UsersPage';
 export function App() {
     return (<BrowserRouter>
@@ -24,6 +25,7 @@ export function App() {
               </RequireAuth>}>
             <Route path="/dashboard" element={<AppShell title="Today at Rizwill" subtitle="Module under development"><p className="text-muted">Feature modules are added incrementally by card.</p></AppShell>}/>
             <Route path="/rooms" element={<RoomsPage />}/>
+            <Route path="/tenants" element={<TenantsPage />}/>
             <Route path="/users" element={<RequireLandlord><UsersPage /></RequireLandlord>}/>
             <Route path="/audit" element={<RequireLandlord><AuditTrailPage /></RequireLandlord>}/>
             <Route path="/account" element={<MyAccountPage />}/>
