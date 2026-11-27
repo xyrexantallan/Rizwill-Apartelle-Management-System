@@ -3,6 +3,7 @@ import { AppLayout, AppShell } from './components';
 import { AuthProvider, RequireAuth, RequireLandlord } from './context/AuthContext';
 import { AuditTrailPage } from './pages/AuditTrailPage';
 import { BillingPage } from './pages/BillingPage';
+import { BlocklistPage } from './pages/BlocklistPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { LoginPage } from './pages/LoginPage';
 import { MyAccountPage } from './pages/MyAccountPage';
@@ -41,6 +42,7 @@ export function App() {
             <Route path="/payments/:id/receipt" element={<ReceiptPage />}/>
             <Route path="/repairs" element={<RepairRequestsPage />}/>
             <Route path="/repairs/approvals" element={<RequireLandlord><RepairApprovalsPage /></RequireLandlord>}/>
+            <Route path="/blocklist" element={<BlocklistPage />}/>
             <Route path="/users" element={<RequireLandlord><UsersPage /></RequireLandlord>}/>
             <Route path="/audit" element={<RequireLandlord><AuditTrailPage /></RequireLandlord>}/>
             <Route path="/account" element={<MyAccountPage />}/>
