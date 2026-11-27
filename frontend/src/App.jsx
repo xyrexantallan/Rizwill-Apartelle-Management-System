@@ -17,6 +17,7 @@ import { RoomsPage } from './pages/RoomsPage';
 import { TenantsPage } from './pages/TenantsPage';
 import { TenantStatementPage } from './pages/TenantStatementPage';
 import { UsersPage } from './pages/UsersPage';
+import { VisitorLogPage } from './pages/VisitorLogPage';
 export function App() {
     return (<BrowserRouter>
       <AuthProvider>
@@ -42,6 +43,7 @@ export function App() {
             <Route path="/payments/:id/receipt" element={<ReceiptPage />}/>
             <Route path="/repairs" element={<RepairRequestsPage />}/>
             <Route path="/repairs/approvals" element={<RequireLandlord><RepairApprovalsPage /></RequireLandlord>}/>
+            <Route path="/visitors" element={<VisitorLogPage />}/>
             <Route path="/blocklist" element={<BlocklistPage />}/>
             <Route path="/users" element={<RequireLandlord><UsersPage /></RequireLandlord>}/>
             <Route path="/audit" element={<RequireLandlord><AuditTrailPage /></RequireLandlord>}/>
