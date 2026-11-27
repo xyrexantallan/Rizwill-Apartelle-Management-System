@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout, AppShell } from './components';
 import { AuthProvider, RequireAuth, RequireLandlord } from './context/AuthContext';
 import { AuditTrailPage } from './pages/AuditTrailPage';
+import { BillingPage } from './pages/BillingPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { LoginPage } from './pages/LoginPage';
 import { MyAccountPage } from './pages/MyAccountPage';
@@ -26,6 +27,7 @@ export function App() {
             <Route path="/dashboard" element={<AppShell title="Today at Rizwill" subtitle="Module under development"><p className="text-muted">Feature modules are added incrementally by card.</p></AppShell>}/>
             <Route path="/rooms" element={<RoomsPage />}/>
             <Route path="/tenants" element={<TenantsPage />}/>
+            <Route path="/billing" element={<BillingPage />}/>
             <Route path="/users" element={<RequireLandlord><UsersPage /></RequireLandlord>}/>
             <Route path="/audit" element={<RequireLandlord><AuditTrailPage /></RequireLandlord>}/>
             <Route path="/account" element={<MyAccountPage />}/>

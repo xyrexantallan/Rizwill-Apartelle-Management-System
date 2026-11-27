@@ -8,6 +8,7 @@ export { LoadingState } from './LoadingState';
 export { ModalDialog } from './ModalDialog';
 export { Pagination } from './Pagination';
 export { PasswordChecklist } from './PasswordChecklist';
+export { PaymentReferenceField } from './PaymentReferenceField';
 export { PesoAmount } from './PesoAmount';
 export { ResponsiveTable } from './ResponsiveTable';
 export { RubberStamp } from './RubberStamp';
