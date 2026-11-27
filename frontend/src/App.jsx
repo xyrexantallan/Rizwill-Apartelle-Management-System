@@ -6,6 +6,8 @@ import { BillingPage } from './pages/BillingPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { LoginPage } from './pages/LoginPage';
 import { MyAccountPage } from './pages/MyAccountPage';
+import { PaymentsPage } from './pages/PaymentsPage';
+import { ReceiptPage } from './pages/ReceiptPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { RoomsPage } from './pages/RoomsPage';
 import { TenantsPage } from './pages/TenantsPage';
@@ -28,6 +30,8 @@ export function App() {
             <Route path="/rooms" element={<RoomsPage />}/>
             <Route path="/tenants" element={<TenantsPage />}/>
             <Route path="/billing" element={<BillingPage />}/>
+            <Route path="/payments" element={<PaymentsPage />}/>
+            <Route path="/payments/:id/receipt" element={<ReceiptPage />}/>
             <Route path="/users" element={<RequireLandlord><UsersPage /></RequireLandlord>}/>
             <Route path="/audit" element={<RequireLandlord><AuditTrailPage /></RequireLandlord>}/>
             <Route path="/account" element={<MyAccountPage />}/>
