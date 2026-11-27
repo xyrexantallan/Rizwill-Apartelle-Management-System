@@ -4,7 +4,9 @@ import { AuthProvider, RequireAuth, RequireLandlord } from './context/AuthContex
 import { AuditTrailPage } from './pages/AuditTrailPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { LoginPage } from './pages/LoginPage';
+import { MyAccountPage } from './pages/MyAccountPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
+import { UsersPage } from './pages/UsersPage';
 export function App() {
     return (<BrowserRouter>
       <AuthProvider>
@@ -20,7 +22,9 @@ export function App() {
                 <AppLayout />
               </RequireAuth>}>
             <Route path="/dashboard" element={<AppShell title="Today at Rizwill" subtitle="Module under development"><p className="text-muted">Feature modules are added incrementally by card.</p></AppShell>}/>
+            <Route path="/users" element={<RequireLandlord><UsersPage /></RequireLandlord>}/>
             <Route path="/audit" element={<RequireLandlord><AuditTrailPage /></RequireLandlord>}/>
+            <Route path="/account" element={<MyAccountPage />}/>
           </Route>
 
           <Route path="*" element={<Navigate to="/dashboard" replace/>}/>
