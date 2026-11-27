@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppLayout, AppShell } from './components';
-import { AuthProvider, RequireAuth } from './context/AuthContext';
+import { AuthProvider, RequireAuth, RequireLandlord } from './context/AuthContext';
+import { AuditTrailPage } from './pages/AuditTrailPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { LoginPage } from './pages/LoginPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
@@ -19,6 +20,7 @@ export function App() {
                 <AppLayout />
               </RequireAuth>}>
             <Route path="/dashboard" element={<AppShell title="Today at Rizwill" subtitle="Module under development"><p className="text-muted">Feature modules are added incrementally by card.</p></AppShell>}/>
+            <Route path="/audit" element={<RequireLandlord><AuditTrailPage /></RequireLandlord>}/>
           </Route>
 
           <Route path="*" element={<Navigate to="/dashboard" replace/>}/>
