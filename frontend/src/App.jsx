@@ -6,11 +6,13 @@ import { BillingPage } from './pages/BillingPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { LoginPage } from './pages/LoginPage';
 import { MyAccountPage } from './pages/MyAccountPage';
+import { OverdueBillsPage } from './pages/OverdueBillsPage';
 import { PaymentsPage } from './pages/PaymentsPage';
 import { ReceiptPage } from './pages/ReceiptPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { RoomsPage } from './pages/RoomsPage';
 import { TenantsPage } from './pages/TenantsPage';
+import { TenantStatementPage } from './pages/TenantStatementPage';
 import { UsersPage } from './pages/UsersPage';
 export function App() {
     return (<BrowserRouter>
@@ -29,7 +31,10 @@ export function App() {
             <Route path="/dashboard" element={<AppShell title="Today at Rizwill" subtitle="Module under development"><p className="text-muted">Feature modules are added incrementally by card.</p></AppShell>}/>
             <Route path="/rooms" element={<RoomsPage />}/>
             <Route path="/tenants" element={<TenantsPage />}/>
+            <Route path="/tenants/:id/statement" element={<TenantStatementPage />}/>
             <Route path="/billing" element={<BillingPage />}/>
+            <Route path="/billing/overdue" element={<OverdueBillsPage />}/>
+            <Route path="/overdue" element={<OverdueBillsPage />}/>
             <Route path="/payments" element={<PaymentsPage />}/>
             <Route path="/payments/:id/receipt" element={<ReceiptPage />}/>
             <Route path="/users" element={<RequireLandlord><UsersPage /></RequireLandlord>}/>
