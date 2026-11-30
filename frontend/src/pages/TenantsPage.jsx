@@ -89,16 +89,19 @@ export function TenantsPage() {
     const [form, setForm] = useState(defaultTenantForm);
     const [formErrors, setFormErrors] = useState({});
     const [saving, setSaving] = useState(false);
+    const savingRef = useRef(false);
     // Assign room modal
     const [assignTarget, setAssignTarget] = useState(null);
     const [assignRoomId, setAssignRoomId] = useState('');
     const [assignError, setAssignError] = useState(null);
     const [assigning, setAssigning] = useState(false);
+    const assigningRef = useRef(false);
     // Transfer room modal
     const [transferTarget, setTransferTarget] = useState(null);
     const [transferRoomId, setTransferRoomId] = useState('');
     const [transferError, setTransferError] = useState(null);
     const [transferring, setTransferring] = useState(false);
+    const transferringRef = useRef(false);
     // Move out modal
     const [moveOutTarget, setMoveOutTarget] = useState(null);
     const [moveOutDate, setMoveOutDate] = useState(getTodayPhIso);
@@ -106,18 +109,9 @@ export function TenantsPage() {
     const [moveOutPreviewLoading, setMoveOutPreviewLoading] = useState(false);
     const [moveOutError, setMoveOutError] = useState(null);
     const [movingOut, setMovingOut] = useState(false);
-    const searchId = useId();
-    const statusId = useId();
-    const roomFilterId = useId();
-    const nameId = useId();
-    const contactId = useId();
-    const emNameId = useId();
-    const emPhoneId = useId();
-    const moveInId = useId();
-    const roomSelectId = useId();
-    const assignRoomSelectId = useId();
-    const transferRoomSelectId = useId();
-    const moveOutDateId = useId();
+    const movingOutRef = useRef(false);
+    const moveOutPreviewReqRef = useRef(0);
+    const uid = useId();
     const nameRef = useRef(null);
     const contactRef = useRef(null);
     const emNameRef = useRef(null);
@@ -225,6 +219,8 @@ export function TenantsPage() {
     };
     const handleSaveTenant = async (event) => {
         event.preventDefault();
+        if (savingRef.current)
+            return;
         const errors = validateTenantForm(form);
         setFormErrors(errors);
         if (errors.fullName) {
@@ -247,6 +243,7 @@ export function TenantsPage() {
             moveInRef.current?.focus();
             return;
         }
+        savingRef.current = true;
         setSaving(true);
         try {
             if (modalMode === 'register') {
@@ -298,6 +295,7 @@ export function TenantsPage() {
             }
         }
         finally {
+            savingRef.current = false;
             setSaving(false);
         }
     };
@@ -309,12 +307,13 @@ export function TenantsPage() {
     };
     const handleAssignSubmit = async (event) => {
         event.preventDefault();
-        if (!assignTarget)
+        if (!assignTarget || assigningRef.current)
             return;
         if (!assignRoomId) {
             setAssignError('Select a room to assign.');
             return;
         }
+        assigningRef.current = true;
         setAssigning(true);
         setAssignError(null);
         try {
@@ -332,6 +331,7 @@ export function TenantsPage() {
             setAssignError(err instanceof ApiError ? err.message : 'Unable to assign room right now.');
         }
         finally {
+            assigningRef.current = false;
             setAssigning(false);
         }
     };
@@ -346,12 +346,13 @@ export function TenantsPage() {
     };
     const handleTransferSubmit = async (event) => {
         event.preventDefault();
-        if (!transferTarget)
+        if (!transferTarget || transferringRef.current)
             return;
         if (!transferRoomId) {
             setTransferError('Select a target room.');
             return;
         }
+        transferringRef.current = true;
         setTransferring(true);
         setTransferError(null);
         try {
@@ -369,11 +370,13 @@ export function TenantsPage() {
             setTransferError(err instanceof ApiError ? err.message : 'Unable to transfer tenant right now.');
         }
         finally {
+            transferringRef.current = false;
             setTransferring(false);
         }
     };
     // --- Move out (fetches move-out-preview first; NEVER blocks on unpaid bills) ---
     const openMoveOutModal = (tenant) => {
+        const reqId = ++moveOutPreviewReqRef.current;
         setMoveOutTarget(tenant);
         setMoveOutDate(getTodayPhIso());
         setMoveOutPreview(null);
@@ -381,19 +384,31 @@ export function TenantsPage() {
         setMoveOutPreviewLoading(true);
         apiGet(`/tenants/${tenant.id}/move-out-preview`)
             .then((preview) => {
+            if (moveOutPreviewReqRef.current !== reqId)
+                return;
             setMoveOutPreview(preview);
         })
             .catch(() => {
+            if (moveOutPreviewReqRef.current !== reqId)
+                return;
             // Non-blocking: allow move-out submission even if preview fails
             setMoveOutPreview(null);
         })
             .finally(() => {
-            setMoveOutPreviewLoading(false);
+            if (moveOutPreviewReqRef.current === reqId)
+                setMoveOutPreviewLoading(false);
         });
+    };
+    const closeMoveOutModal = () => {
+        if (movingOut || movingOutRef.current)
+            return;
+        moveOutPreviewReqRef.current += 1;
+        setMoveOutTarget(null);
+        setMoveOutPreviewLoading(false);
     };
     const handleMoveOutSubmit = async (event) => {
         event.preventDefault();
-        if (!moveOutTarget)
+        if (!moveOutTarget || movingOutRef.current)
             return;
         if (!moveOutDate) {
             setMoveOutError('Move-out date is required.');
@@ -407,12 +422,14 @@ export function TenantsPage() {
             setMoveOutError('Move-out date cannot be in the future.');
             return;
         }
+        movingOutRef.current = true;
         setMovingOut(true);
         setMoveOutError(null);
         try {
             const res = await apiPost(`/tenants/${moveOutTarget.id}/move-out`, {
                 moveOutDate,
             });
+            moveOutPreviewReqRef.current += 1;
             setMoveOutTarget(null);
             if (res.unpaidBillCount > 0) {
                 setBanner({
@@ -432,6 +449,7 @@ export function TenantsPage() {
             setMoveOutError(err instanceof ApiError ? err.message : 'Unable to record move-out right now.');
         }
         finally {
+            movingOutRef.current = false;
             setMovingOut(false);
         }
     };
@@ -447,13 +465,13 @@ export function TenantsPage() {
       <search>
         <form className="filter-bar" onSubmit={handleFilterSubmit}>
           <div className="filter-field" style={{ flex: '2 1 220px' }}>
-            <label htmlFor={searchId}>Search name or mobile number</label>
-            <input id={searchId} type="search" className="form-input" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="e.g. Juan Dela Cruz or 0917…"/>
+            <label htmlFor={`${uid}-search`}>Search name or mobile number</label>
+            <input id={`${uid}-search`} type="search" className="form-input" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="e.g. Juan Dela Cruz or 0917…"/>
           </div>
 
           <div className="filter-field">
-            <label htmlFor={statusId}>Status</label>
-            <select id={statusId} className="form-select" value={statusFilter} onChange={(e) => {
+            <label htmlFor={`${uid}-status`}>Status</label>
+            <select id={`${uid}-status`} className="form-select" value={statusFilter} onChange={(e) => {
             setStatusFilter(e.target.value);
             setPage(0);
         }}>
@@ -464,8 +482,8 @@ export function TenantsPage() {
           </div>
 
           <div className="filter-field">
-            <label htmlFor={roomFilterId}>Room</label>
-            <select id={roomFilterId} className="form-select" value={roomFilter} onChange={(e) => {
+            <label htmlFor={`${uid}-room-filter`}>Room</label>
+            <select id={`${uid}-room-filter`} className="form-select" value={roomFilter} onChange={(e) => {
             setRoomFilter(e.target.value);
             setPage(0);
         }}>
@@ -498,9 +516,7 @@ export function TenantsPage() {
               </button>) : (<button type="button" className="btn btn-primary" onClick={openRegisterModal}>
                 Register tenant
               </button>)}/>) : (<>
-          {/* Desktop / Tablet Ledger Table */}
-          <div className="tenant-desktop-table">
-            <ResponsiveTable caption="Rizwill Apartelle tenants directory" stackOnNarrow={false}>
+          <ResponsiveTable caption="Rizwill Apartelle tenants directory">
               <thead>
                 <tr>
                   <th scope="col">Room</th>
@@ -575,52 +591,6 @@ export function TenantsPage() {
             })}
               </tbody>
             </ResponsiveTable>
-          </div>
-
-          {/* Mobile Stacked Card List: KeyTag left, Name & Contact middle, StatusChip right */}
-          <div className="tenant-mobile-list" aria-label="Tenants list">
-            {tenants.map((tenant) => {
-                const roomStatus = tenant.room?.status ?? (tenant.status === 'ACTIVE' ? 'OCCUPIED' : 'AVAILABLE');
-                return (<article key={tenant.id} className="tenant-mobile-card">
-                  <div className="tenant-mobile-header">
-                    <div>
-                      {tenant.roomNumber ? (<KeyTag roomNumber={tenant.roomNumber} status={tenant.status === 'MOVED_OUT' ? 'UNAVAILABLE' : roomStatus} size="sm"/>) : (<span className="text-sm text-muted">No room</span>)}
-                    </div>
-
-                    <div className="tenant-mobile-identity">
-                      <div className="tenant-mobile-name">{tenant.fullName}</div>
-                      <div className="tenant-mobile-contact">
-                        {formatPhPhoneDisplay(tenant.contactNumber)} · In{' '}
-                        {formatPhDate(tenant.moveInDate)}
-                      </div>
-                    </div>
-
-                    <div>
-                      <StatusChip status={tenant.status}/>
-                    </div>
-                  </div>
-
-                  <div className="tenant-mobile-actions">
-                    <Link to={`/tenants/${tenant.id}/statement`} className="btn btn-sm btn-secondary">
-                      <FileText size={14} aria-hidden="true"/>
-                      <span>Statement</span>
-                    </Link>
-                    <button type="button" className="btn btn-sm btn-secondary" onClick={() => openEditModal(tenant)}>
-                      Edit
-                    </button>
-                    {tenant.status === 'ACTIVE' &&
-                        (tenant.roomId ? (<button type="button" className="btn btn-sm btn-secondary" onClick={() => openTransferModal(tenant)}>
-                          Transfer
-                        </button>) : (<button type="button" className="btn btn-sm btn-secondary" onClick={() => openAssignModal(tenant)}>
-                          Assign room
-                        </button>))}
-                    {tenant.status === 'ACTIVE' && (<button type="button" className="btn btn-sm btn-danger-outline" onClick={() => openMoveOutModal(tenant)}>
-                        Move out
-                      </button>)}
-                  </div>
-                </article>);
-            })}
-          </div>
 
           {tenantsPage && (<Pagination page={tenantsPage.page} totalPages={tenantsPage.totalPages} totalElements={tenantsPage.totalElements} size={tenantsPage.size} onPageChange={setPage}/>)}
         </>)}
@@ -630,13 +600,13 @@ export function TenantsPage() {
             ? 'Register tenant'
             : `Edit tenant — ${editingTenant?.fullName ?? ''}`} description={modalMode === 'register'
             ? 'Enter the resident details and optionally assign an available room.'
-            : 'Update resident contact details or move-in date.'} lightDismiss={!saving}>
+            : 'Update resident contact details or move-in date.'} lightDismiss={!saving} busy={saving}>
         <form onSubmit={handleSaveTenant} noValidate>
           {formErrors.form && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
               <AlertBanner variant="error" title="Save denied" message={formErrors.form}/>
             </div>)}
 
-          <FormField id={nameId} label="Full name" hint="First and last name" required error={formErrors.fullName}>
+          <FormField id={`${uid}-name`} label="Full name" hint="First and last name" required error={formErrors.fullName}>
             {(fieldProps) => (<input {...fieldProps} ref={nameRef} type="text" className="form-input" value={form.fullName} onChange={(e) => updateFormField('fullName', e.target.value)} onBlur={() => {
                 if (form.fullName.trim()) {
                     const res = validatePersonName(form.fullName, { requireTwoParts: true, label: 'Full name' });
@@ -649,7 +619,7 @@ export function TenantsPage() {
           </FormField>
 
           <div className="form-grid">
-            <FormField id={contactId} label="Mobile number" hint="09XXXXXXXXX or +639XXXXXXXXX" required error={formErrors.contactNumber}>
+            <FormField id={`${uid}-contact`} label="Mobile number" hint="09XXXXXXXXX or +639XXXXXXXXX" required error={formErrors.contactNumber}>
               {(fieldProps) => (<input {...fieldProps} ref={contactRef} type="tel" inputMode="tel" className="form-input tabular-nums" value={form.contactNumber} onChange={(e) => updateFormField('contactNumber', e.target.value)} onBlur={() => {
                 const res = validatePhPhone(form.contactNumber, true);
                 setFormErrors((prev) => ({
@@ -659,13 +629,13 @@ export function TenantsPage() {
             }} placeholder="0917 123 4567" autoComplete="tel" required disabled={saving}/>)}
             </FormField>
 
-            <FormField id={moveInId} label="Move-in date" required error={formErrors.moveInDate}>
+            <FormField id={`${uid}-move-in`} label="Move-in date" required error={formErrors.moveInDate}>
               {(fieldProps) => (<input {...fieldProps} ref={moveInRef} type="date" min="2015-01-01" max={getDatePlusYearsPhIso(1)} className="form-input tabular-nums" value={form.moveInDate} onChange={(e) => updateFormField('moveInDate', e.target.value)} required disabled={saving}/>)}
             </FormField>
           </div>
 
           <div className="form-grid">
-            <FormField id={emNameId} label="Emergency contact name" hint="Optional (with mobile)" error={formErrors.emergencyContactName}>
+            <FormField id={`${uid}-em-name`} label="Emergency contact name" hint="Optional (with mobile)" error={formErrors.emergencyContactName}>
               {(fieldProps) => (<input {...fieldProps} ref={emNameRef} type="text" className="form-input" value={form.emergencyContactName} onChange={(e) => updateFormField('emergencyContactName', e.target.value)} onBlur={() => {
                 if (form.emergencyContactName.trim()) {
                     const res = validatePersonName(form.emergencyContactName, { requireTwoParts: false, label: 'Emergency contact name' });
@@ -677,7 +647,7 @@ export function TenantsPage() {
             }} maxLength={150} disabled={saving}/>)}
             </FormField>
 
-            <FormField id={emPhoneId} label="Emergency contact mobile" hint="Must differ from tenant mobile" error={formErrors.emergencyContactNumber}>
+            <FormField id={`${uid}-em-phone`} label="Emergency contact mobile" hint="Must differ from tenant mobile" error={formErrors.emergencyContactNumber}>
               {(fieldProps) => (<input {...fieldProps} ref={emPhoneRef} type="tel" inputMode="tel" className="form-input tabular-nums" value={form.emergencyContactNumber} onChange={(e) => updateFormField('emergencyContactNumber', e.target.value)} onBlur={() => {
                 if (form.emergencyContactNumber.trim()) {
                     const res = validatePhPhone(form.emergencyContactNumber, false);
@@ -695,7 +665,7 @@ export function TenantsPage() {
             </FormField>
           </div>
 
-          {modalMode === 'register' && (<FormField id={roomSelectId} label="Assign room (optional)" hint="Optional — assign now or later" error={formErrors.roomId}>
+          {modalMode === 'register' && (<FormField id={`${uid}-room-select`} label="Assign room (optional)" hint="Optional — assign now or later" error={formErrors.roomId}>
               {(fieldProps) => (<select {...fieldProps} className="form-select" value={form.roomId} onChange={(e) => updateFormField('roomId', e.target.value)} disabled={saving}>
                   <option value="">Leave unassigned for now</option>
                   {selectableAvailableRooms.map((r) => (<option key={r.id} value={String(r.id)}>
@@ -716,13 +686,13 @@ export function TenantsPage() {
       </ModalDialog>
 
       {/* Assign Room Modal */}
-      <ModalDialog open={Boolean(assignTarget)} onClose={() => !assigning && setAssignTarget(null)} title="Assign room" description={assignTarget ? `Choose a room with open capacity for ${assignTarget.fullName}.` : undefined} size="sm" lightDismiss={!assigning}>
+      <ModalDialog open={Boolean(assignTarget)} onClose={() => !assigning && setAssignTarget(null)} title="Assign room" description={assignTarget ? `Choose a room with open capacity for ${assignTarget.fullName}.` : undefined} size="sm" lightDismiss={!assigning} busy={assigning}>
         <form onSubmit={handleAssignSubmit} noValidate>
           {assignError && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
               <AlertBanner variant="error" title="Assignment denied" message={assignError}/>
             </div>)}
 
-          <FormField id={assignRoomSelectId} label="Room" required>
+          <FormField id={`${uid}-assign-room`} label="Room" required>
             {(fieldProps) => (<select {...fieldProps} className="form-select" value={assignRoomId} onChange={(e) => {
                 setAssignRoomId(e.target.value);
                 if (assignError)
@@ -752,7 +722,7 @@ export function TenantsPage() {
       {/* Transfer Room Modal */}
       <ModalDialog open={Boolean(transferTarget)} onClose={() => !transferring && setTransferTarget(null)} title="Transfer room" description={transferTarget
             ? `Move ${transferTarget.fullName} from Room ${transferTarget.roomNumber ?? ''} to another room.`
-            : undefined} size="sm" lightDismiss={!transferring}>
+            : undefined} size="sm" lightDismiss={!transferring} busy={transferring}>
         <form onSubmit={handleTransferSubmit} noValidate>
           {transferError && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
               <AlertBanner variant="error" title="Transfer denied" message={transferError}/>
@@ -764,7 +734,7 @@ export function TenantsPage() {
               {selectedTransferRoom ? (<KeyTag roomNumber={selectedTransferRoom.roomNumber} status={selectedTransferRoom.status} size="md" holeBg="mint"/>) : (<span className="text-sm text-muted">Choose target room</span>)}
             </div>)}
 
-          <FormField id={transferRoomSelectId} label="Target room" required>
+          <FormField id={`${uid}-transfer-room`} label="Target room" required>
             {(fieldProps) => (<select {...fieldProps} className="form-select" value={transferRoomId} onChange={(e) => {
                 setTransferRoomId(e.target.value);
                 if (transferError)
@@ -794,9 +764,9 @@ export function TenantsPage() {
       </ModalDialog>
 
       {/* Move Out Modal (non-blocking unpaid balance warning) */}
-      <ModalDialog open={Boolean(moveOutTarget)} onClose={() => !movingOut && setMoveOutTarget(null)} title="Record move-out" description={moveOutTarget
+      <ModalDialog open={Boolean(moveOutTarget)} onClose={closeMoveOutModal} title="Record move-out" description={moveOutTarget
             ? `Record departure for ${moveOutTarget.fullName}${moveOutTarget.roomNumber ? ` (Room ${moveOutTarget.roomNumber})` : ''}. Historical billing and room records are preserved.`
-            : undefined} size="sm" lightDismiss={false}>
+            : undefined} size="sm" lightDismiss={false} busy={movingOut}>
         <form onSubmit={handleMoveOutSubmit} noValidate>
           {moveOutError && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
               <AlertBanner variant="error" title="Move-out denied" message={moveOutError}/>
@@ -817,7 +787,7 @@ export function TenantsPage() {
                 </AlertBanner>
               </div>))}
 
-          <FormField id={moveOutDateId} label="Move-out date" required>
+          <FormField id={`${uid}-moveout-date`} label="Move-out date" required>
             {(fieldProps) => (<input {...fieldProps} type="date" min={moveOutTarget?.moveInDate || undefined} max={getTodayPhIso()} className="form-input tabular-nums" value={moveOutDate} onChange={(e) => {
                 setMoveOutDate(e.target.value);
                 if (moveOutError)
@@ -826,7 +796,7 @@ export function TenantsPage() {
           </FormField>
 
           <div className="button-row button-row--end" style={{ marginBlockStart: 'var(--space-4)' }}>
-            <button type="button" className="btn btn-secondary" onClick={() => setMoveOutTarget(null)} disabled={movingOut} autoFocus>
+            <button type="button" className="btn btn-secondary" onClick={closeMoveOutModal} disabled={movingOut} autoFocus>
               Cancel
             </button>
             <button type="submit" className="btn btn-danger" disabled={movingOut}>

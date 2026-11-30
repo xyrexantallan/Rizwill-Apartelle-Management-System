@@ -13,6 +13,7 @@ import com.rizwill.rizwill_apartelle.Common.MoneyUtils;
 import com.rizwill.rizwill_apartelle.Common.NameNormalizer;
 import com.rizwill.rizwill_apartelle.Common.PageResponse;
 import com.rizwill.rizwill_apartelle.Common.ResourceNotFoundException;
+import com.rizwill.rizwill_apartelle.Common.SpecUtils;
 import com.rizwill.rizwill_apartelle.Dto.CreateRoomRequest;
 import com.rizwill.rizwill_apartelle.Dto.RoomDto;
 import com.rizwill.rizwill_apartelle.Dto.TenantSummaryDto;
@@ -72,20 +73,10 @@ public class RoomService {
 	public PageResponse<RoomDto> listRooms(RoomStatus status, RoomType type, String search, Pageable pageable) {
 		Specification<Room> spec = (root, query, cb) -> {
 			List<Predicate> predicates = new ArrayList<>();
-			if (status != null) {
-				predicates.add(cb.equal(root.get("status"), status));
-			}
-			if (type != null) {
-				predicates.add(cb.equal(root.get("type"), type));
-			}
-			if (search != null && !search.isBlank()) {
-				String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
-				predicates.add(cb.or(
-						cb.like(cb.lower(root.get("roomNumber")), pattern),
-						cb.like(cb.lower(root.get("notes")), pattern)
-				));
-			}
-			return cb.and(predicates.toArray(new Predicate[0]));
+			SpecUtils.addEqualIfPresent(predicates, cb, root.get("status"), status);
+			SpecUtils.addEqualIfPresent(predicates, cb, root.get("type"), type);
+			SpecUtils.addLikeAny(predicates, cb, search, root.get("roomNumber"), root.get("notes"));
+			return SpecUtils.toPredicate(cb, predicates);
 		};
 
 		Page<Room> page = roomRepository.findAll(spec, pageable);
@@ -104,8 +95,7 @@ public class RoomService {
 
 	@Transactional(readOnly = true)
 	public RoomDto getRoom(Long id) {
-		Room room = roomRepository.findById(id)
-				.orElseThrow(() -> new ResourceNotFoundException("Room", id));
+		Room room = ResourceNotFoundException.requireFound(roomRepository.findById(id), "Room", id);
 		List<TenantSummaryDto> occupants = tenantRepository
 				.findByRoomIdAndStatusOrderByFullNameAsc(room.getId(), TenantStatus.ACTIVE)
 				.stream()
@@ -143,8 +133,7 @@ public class RoomService {
 
 	@Transactional
 	public RoomDto updateRoom(Long id, UpdateRoomRequest request) {
-		Room room = roomRepository.findByIdForUpdate(id)
-				.orElseThrow(() -> new ResourceNotFoundException("Room", id));
+		Room room = ResourceNotFoundException.requireFound(roomRepository.findByIdForUpdate(id), "Room", id);
 
 		String displayRoomNumber = cleanRoomNumberDisplay(request.roomNumber());
 		String normalized = normalizeRoomNumber(request.roomNumber());
@@ -188,8 +177,7 @@ public class RoomService {
 
 	@Transactional
 	public RoomDto updateRoomStatus(Long id, UpdateRoomStatusRequest request) {
-		Room room = roomRepository.findByIdForUpdate(id)
-				.orElseThrow(() -> new ResourceNotFoundException("Room", id));
+		Room room = ResourceNotFoundException.requireFound(roomRepository.findByIdForUpdate(id), "Room", id);
 
 		RoomStatus targetStatus = request.status();
 		if (targetStatus == RoomStatus.OCCUPIED) {

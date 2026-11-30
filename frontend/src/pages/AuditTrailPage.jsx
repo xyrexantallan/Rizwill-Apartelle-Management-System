@@ -1,7 +1,8 @@
 import { useEffect, useId, useState } from 'react';
 import { Eye, Lock, RotateCcw, Search } from 'lucide-react';
-import { apiGet, ApiError, buildQueryString } from '../api/client';
+import { apiGet } from '../api/client';
 import { AlertBanner, AppShell, EmptyState, LoadingState, ModalDialog, Pagination, ResponsiveTable, } from '../components';
+import { usePaginatedResource } from '../hooks/usePaginatedResource';
 import { formatPhDateTime } from '../utils/format';
 const PAGE_SIZE = 20;
 const ENTITY_TYPE_LABELS = {
@@ -11,6 +12,7 @@ const ENTITY_TYPE_LABELS = {
     BLOCKLIST: 'Blocklist',
     VISITOR: 'Visitor',
     USER: 'User account',
+    SETTING: 'System setting',
 };
 const ACTION_LABELS = {
     BILL_EDIT: 'Bill edited',
@@ -31,6 +33,12 @@ const ACTION_LABELS = {
     USER_TEMP_PASSWORD: 'Temporary password set',
     USER_DISABLE: 'Account disabled',
     USER_ENABLE: 'Account re-enabled',
+    LOGIN_FAILED: 'Failed sign-in',
+    ACCOUNT_LOCKED: 'Account locked',
+    PASSWORD_CHANGE: 'Changed password',
+    PASSWORD_RESET_REQUEST: 'Password reset requested',
+    PASSWORD_RESET_COMPLETE: 'Password reset completed',
+    SETTING_UPDATE: 'Updated setting',
 };
 const ENTITY_TYPES = Object.keys(ENTITY_TYPE_LABELS);
 const AUDIT_ACTIONS = Object.keys(ACTION_LABELS);
@@ -64,10 +72,7 @@ function formatDiffValue(value) {
     return String(value);
 }
 export function AuditTrailPage() {
-    const [logsPage, setLogsPage] = useState(null);
     const [users, setUsers] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const [loadError, setLoadError] = useState(null);
     // Filters
     const [searchInput, setSearchInput] = useState('');
     const [searchQuery, setSearchQuery] = useState('');
@@ -79,12 +84,7 @@ export function AuditTrailPage() {
     const [page, setPage] = useState(0);
     // Selected entry for detail diff modal
     const [selectedLog, setSelectedLog] = useState(null);
-    const searchId = useId();
-    const userFilterId = useId();
-    const typeFilterId = useId();
-    const actionFilterId = useId();
-    const fromFilterId = useId();
-    const toFilterId = useId();
+    const uid = useId();
     useEffect(() => {
         let cancelled = false;
         apiGet('/users?page=0&size=100')
@@ -99,38 +99,16 @@ export function AuditTrailPage() {
             cancelled = true;
         };
     }, []);
-    useEffect(() => {
-        let cancelled = false;
-        const qs = buildQueryString({
-            userId: userId || undefined,
-            action: action || undefined,
-            entityType: entityType || undefined,
-            dateFrom: dateFrom || undefined,
-            dateTo: dateTo || undefined,
-            search: searchQuery || undefined,
-            page,
-            size: PAGE_SIZE,
-        });
-        apiGet(`/audit-logs${qs}`)
-            .then((data) => {
-            if (cancelled)
-                return;
-            setLogsPage(data);
-            setLoadError(null);
-        })
-            .catch((err) => {
-            if (cancelled)
-                return;
-            setLoadError(err instanceof ApiError ? err.message : 'Unable to load audit trail right now.');
-        })
-            .finally(() => {
-            if (!cancelled)
-                setLoading(false);
-        });
-        return () => {
-            cancelled = true;
-        };
-    }, [userId, action, entityType, dateFrom, dateTo, searchQuery, page]);
+    const { data: logsPage, loading, error: loadError, reload: reloadLogs, } = usePaginatedResource('/audit-logs', {
+        userId: userId || undefined,
+        action: action || undefined,
+        entityType: entityType || undefined,
+        dateFrom: dateFrom || undefined,
+        dateTo: dateTo || undefined,
+        search: searchQuery || undefined,
+        page,
+        size: PAGE_SIZE,
+    }, 'Unable to load audit trail right now.');
     const handleFilterSubmit = (event) => {
         event.preventDefault();
         setPage(0);
@@ -171,13 +149,13 @@ export function AuditTrailPage() {
       <search>
         <form className="filter-bar" onSubmit={handleFilterSubmit}>
           <div className="filter-field" style={{ flex: '2 1 220px' }}>
-            <label htmlFor={searchId}>Search description or user</label>
-            <input id={searchId} type="search" className="form-input" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Keyword, email, or record detail"/>
+            <label htmlFor={`${uid}-search`}>Search description or user</label>
+            <input id={`${uid}-search`} type="search" className="form-input" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Keyword, email, or record detail"/>
           </div>
 
           <div className="filter-field">
-            <label htmlFor={userFilterId}>User</label>
-            <select id={userFilterId} className="form-select" value={userId} onChange={(e) => {
+            <label htmlFor={`${uid}-user`}>User</label>
+            <select id={`${uid}-user`} className="form-select" value={userId} onChange={(e) => {
             setUserId(e.target.value);
             setPage(0);
         }}>
@@ -189,8 +167,8 @@ export function AuditTrailPage() {
           </div>
 
           <div className="filter-field">
-            <label htmlFor={typeFilterId}>Record type</label>
-            <select id={typeFilterId} className="form-select" value={entityType} onChange={(e) => {
+            <label htmlFor={`${uid}-type`}>Record type</label>
+            <select id={`${uid}-type`} className="form-select" value={entityType} onChange={(e) => {
             setEntityType(e.target.value);
             setPage(0);
         }}>
@@ -202,8 +180,8 @@ export function AuditTrailPage() {
           </div>
 
           <div className="filter-field">
-            <label htmlFor={actionFilterId}>Action</label>
-            <select id={actionFilterId} className="form-select" value={action} onChange={(e) => {
+            <label htmlFor={`${uid}-action`}>Action</label>
+            <select id={`${uid}-action`} className="form-select" value={action} onChange={(e) => {
             setAction(e.target.value);
             setPage(0);
         }}>
@@ -215,16 +193,16 @@ export function AuditTrailPage() {
           </div>
 
           <div className="filter-field">
-            <label htmlFor={fromFilterId}>Date from</label>
-            <input id={fromFilterId} type="date" className="form-input tabular-nums" value={dateFrom} max={dateTo || undefined} onChange={(e) => {
+            <label htmlFor={`${uid}-from`}>Date from</label>
+            <input id={`${uid}-from`} type="date" className="form-input tabular-nums" value={dateFrom} max={dateTo || undefined} onChange={(e) => {
             setDateFrom(e.target.value);
             setPage(0);
         }}/>
           </div>
 
           <div className="filter-field">
-            <label htmlFor={toFilterId}>Date to</label>
-            <input id={toFilterId} type="date" className="form-input tabular-nums" value={dateTo} min={dateFrom || undefined} onChange={(e) => {
+            <label htmlFor={`${uid}-to`}>Date to</label>
+            <input id={`${uid}-to`} type="date" className="form-input tabular-nums" value={dateTo} min={dateFrom || undefined} onChange={(e) => {
             setDateTo(e.target.value);
             setPage(0);
         }}/>
@@ -243,13 +221,13 @@ export function AuditTrailPage() {
         </form>
       </search>
 
-      {loadError && (<AlertBanner variant="error" title="Could not load audit trail" message={loadError}/>)}
+      {loadError && (<AlertBanner variant="error" title="Could not load audit trail" message={loadError} primaryAction={{ label: 'Retry', onClick: reloadLogs }}/>)}
 
-      {loading ? (<LoadingState label="Loading audit entries"/>) : entries.length === 0 ? (<EmptyState title="No audit entries found" description={hasFilters
+      {loading ? (<LoadingState label="Loading audit entries"/>) : entries.length === 0 ? (loadError ? null : (<EmptyState title="No audit entries found" description={hasFilters
                 ? 'No audit records match your selected filters.'
                 : 'Sensitive actions such as account changes, bill voids, repair approvals, and blocklist edits will appear here automatically.'} action={hasFilters ? (<button type="button" className="btn btn-secondary" onClick={handleClearFilters}>
                 Clear filters
-              </button>) : undefined}/>) : (<>
+              </button>) : undefined}/>)) : (<>
           <ResponsiveTable caption="Audit trail entries">
             <thead>
               <tr>

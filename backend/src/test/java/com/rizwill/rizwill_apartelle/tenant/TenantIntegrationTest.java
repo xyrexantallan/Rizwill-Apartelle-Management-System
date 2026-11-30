@@ -464,6 +464,37 @@ class TenantIntegrationTest {
 		assertThat(refreshedRoom.getStatus()).isEqualTo(RoomStatus.AVAILABLE);
 	}
 
+	@Test
+	void activeTenantsIncludesRoomAndSearchEscapesLikeWildcards() throws Exception {
+		long roomId = createRoom("Room T-501", "SINGLE", 1, new BigDecimal("5100.00"));
+		long tenantId = createUnassignedTenant("Nadia Flores", "09176665544", "2026-03-10");
+
+		mockMvc.perform(post("/api/tenants/" + tenantId + "/assign-room")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("roomId", roomId))))
+				.andExpect(status().isOk());
+
+		// GET /api/tenants/active uses findByStatusWithRoom and returns room fields cleanly
+		mockMvc.perform(get("/api/tenants/active")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[?(@.id == " + tenantId + ")].roomNumber").value("Room T-501"));
+
+		// LIKE wildcards (% and _) are escaped in search queries
+		mockMvc.perform(get("/api/tenants")
+						.param("search", "%")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.totalElements").value(0));
+
+		mockMvc.perform(get("/api/tenants")
+						.param("search", "_")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.totalElements").value(0));
+	}
+
 	private long createRoom(String roomNumber, String type, int capacity, BigDecimal rate) throws Exception {
 		MvcResult res = mockMvc.perform(post("/api/rooms")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token)

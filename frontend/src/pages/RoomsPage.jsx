@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Ban, CheckCircle2, Eye, LayoutGrid, Pencil, Plus, RotateCcw, Search, Table2, } from 'lucide-react';
 import { apiGet, apiPatch, apiPost, apiPut, ApiError, buildQueryString } from '../api/client';
 import { AlertBanner, AppShell, ConfirmDialog, EmptyState, FormField, KeyTag, LoadingState, ModalDialog, Pagination, PesoAmount, ResponsiveTable, StatusChip, } from '../components';
+import { useAuth } from '../context/useAuth';
 import { formatPhDate, formatPhPhoneDisplay } from '../utils/format';
 const PAGE_SIZE = 12;
 const ROOM_TYPE_LABELS = {
@@ -49,6 +50,7 @@ function validateRoomForm(form) {
     return errors;
 }
 export function RoomsPage() {
+    const { isLandlord } = useAuth();
     const [roomsPage, setRoomsPage] = useState(null);
     const [allRooms, setAllRooms] = useState([]);
     const [loading, setLoading] = useState(true);
@@ -68,13 +70,16 @@ export function RoomsPage() {
     const [form, setForm] = useState(DEFAULT_FORM);
     const [formErrors, setFormErrors] = useState({});
     const [saving, setSaving] = useState(false);
+    const savingRef = useRef(false);
     // Detail modal
     const [detailRoom, setDetailRoom] = useState(null);
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailError, setDetailError] = useState(null);
+    const detailReqRef = useRef(0);
     // Status toggle confirm
     const [statusTarget, setStatusTarget] = useState(null);
     const [togglingStatus, setTogglingStatus] = useState(false);
+    const togglingStatusRef = useRef(false);
     const searchId = useId();
     const statusId = useId();
     const typeId = useId();
@@ -155,19 +160,31 @@ export function RoomsPage() {
         setFormErrors({});
     };
     const openDetailModal = (room) => {
+        const reqId = ++detailReqRef.current;
         setDetailRoom(room);
         setDetailLoading(true);
         setDetailError(null);
         apiGet(`/rooms/${room.id}`)
             .then((fresh) => {
+            if (detailReqRef.current !== reqId)
+                return;
             setDetailRoom(fresh);
         })
             .catch((err) => {
+            if (detailReqRef.current !== reqId)
+                return;
             setDetailError(err instanceof ApiError ? err.message : 'Unable to load room occupants right now.');
         })
             .finally(() => {
-            setDetailLoading(false);
+            if (detailReqRef.current === reqId)
+                setDetailLoading(false);
         });
+    };
+    const closeDetailModal = () => {
+        detailReqRef.current += 1;
+        setDetailRoom(null);
+        setDetailLoading(false);
+        setDetailError(null);
     };
     const updateFormField = (key, value) => {
         const nextForm = { ...form, [key]: value };
@@ -185,6 +202,8 @@ export function RoomsPage() {
     };
     const handleSaveRoom = async (event) => {
         event.preventDefault();
+        if (savingRef.current)
+            return;
         const errors = validateRoomForm(form);
         setFormErrors(errors);
         if (errors.roomNumber) {
@@ -206,6 +225,7 @@ export function RoomsPage() {
             monthlyRate: Number(form.monthlyRate),
             notes: form.notes.trim() || null,
         };
+        savingRef.current = true;
         setSaving(true);
         try {
             if (modalMode === 'add') {
@@ -237,12 +257,14 @@ export function RoomsPage() {
             }
         }
         finally {
+            savingRef.current = false;
             setSaving(false);
         }
     };
     const handleConfirmToggleStatus = async () => {
-        if (!statusTarget)
+        if (!statusTarget || togglingStatusRef.current)
             return;
+        togglingStatusRef.current = true;
         setTogglingStatus(true);
         try {
             const updated = await apiPatch(`/rooms/${statusTarget.room.id}/status`, {
@@ -263,6 +285,7 @@ export function RoomsPage() {
             });
         }
         finally {
+            togglingStatusRef.current = false;
             setTogglingStatus(false);
         }
     };
@@ -272,10 +295,10 @@ export function RoomsPage() {
     const availableCount = allRooms.filter((r) => r.status === 'AVAILABLE').length;
     const unavailableCount = allRooms.filter((r) => r.status === 'UNAVAILABLE').length;
     const rooms = roomsPage?.content ?? [];
-    return (<AppShell title="Rooms" subtitle="Every room, its monthly rate, and who is staying in it" headerActions={<button type="button" className="btn btn-sm btn-primary" onClick={openAddModal}>
+    return (<AppShell title="Rooms" subtitle="Every room, its monthly rate, and who is staying in it" headerActions={isLandlord ? (<button type="button" className="btn btn-sm btn-primary" onClick={openAddModal}>
           <Plus size={15} aria-hidden="true"/>
           <span>Add room</span>
-        </button>}>
+        </button>) : undefined}>
       {banner && (<AlertBanner variant={banner.variant} title={banner.variant === 'error' ? 'Action denied' : undefined} message={banner.message} onDismiss={() => setBanner(null)}/>)}
 
       {/* Plain-text occupancy summary line + Grid/Table toggle */}
@@ -354,11 +377,13 @@ export function RoomsPage() {
 
       {loading ? (<LoadingState label="Loading rooms"/>) : rooms.length === 0 ? (<EmptyState title="No rooms found" description={hasFilters
                 ? 'No rooms match your current search or filter settings.'
-                : 'Add your first boarding house room to begin assigning tenants and generating bills.'} action={hasFilters ? (<button type="button" className="btn btn-secondary" onClick={handleClearFilters}>
+                : isLandlord
+                    ? 'Add your first boarding house room to begin assigning tenants and generating bills.'
+                    : 'No rooms have been registered by the landlord yet.'} action={hasFilters ? (<button type="button" className="btn btn-secondary" onClick={handleClearFilters}>
                 Clear filters
-              </button>) : (<button type="button" className="btn btn-primary" onClick={openAddModal}>
+              </button>) : isLandlord ? (<button type="button" className="btn btn-primary" onClick={openAddModal}>
                 Add room
-              </button>)}/>) : (<>
+              </button>) : undefined}/>) : (<>
           {viewMode === 'grid' ? (<div className="key-tag-grid">
               {rooms.map((room) => {
                     const activeCount = room.activeTenantCount ?? 0;
@@ -392,10 +417,10 @@ export function RoomsPage() {
                         <Eye size={14} aria-hidden="true"/>
                         <span>Details</span>
                       </button>
-                      <button type="button" className="btn btn-sm btn-secondary" onClick={() => openEditModal(room)} aria-label={`Edit room ${room.roomNumber}`}>
-                        <Pencil size={14} aria-hidden="true"/>
-                        <span>Edit</span>
-                      </button>
+                      {isLandlord && (<button type="button" className="btn btn-sm btn-secondary" onClick={() => openEditModal(room)} aria-label={`Edit room ${room.roomNumber}`}>
+                          <Pencil size={14} aria-hidden="true"/>
+                          <span>Edit</span>
+                        </button>)}
                       {room.status === 'UNAVAILABLE' ? (<button type="button" className="btn btn-sm btn-secondary" onClick={() => setStatusTarget({ room, nextStatus: 'AVAILABLE' })} aria-label={`Mark room ${room.roomNumber} available`}>
                           <CheckCircle2 size={14} aria-hidden="true"/>
                           <span>Set available</span>
@@ -458,10 +483,10 @@ export function RoomsPage() {
                             <Eye size={14} aria-hidden="true"/>
                             <span>Details</span>
                           </button>
-                          <button type="button" className="btn btn-sm btn-secondary" onClick={() => openEditModal(room)} aria-label={`Edit room ${room.roomNumber}`}>
-                            <Pencil size={14} aria-hidden="true"/>
-                            <span>Edit</span>
-                          </button>
+                          {isLandlord && (<button type="button" className="btn btn-sm btn-secondary" onClick={() => openEditModal(room)} aria-label={`Edit room ${room.roomNumber}`}>
+                              <Pencil size={14} aria-hidden="true"/>
+                              <span>Edit</span>
+                            </button>)}
                           {room.status === 'UNAVAILABLE' ? (<button type="button" className="btn btn-sm btn-secondary" onClick={() => setStatusTarget({ room, nextStatus: 'AVAILABLE' })}>
                               Set available
                             </button>) : (<button type="button" className="btn btn-sm btn-danger-outline" onClick={() => setStatusTarget({ room, nextStatus: 'UNAVAILABLE' })}>
@@ -480,7 +505,7 @@ export function RoomsPage() {
       {/* Add / Edit Room Modal */}
       <ModalDialog open={modalMode !== null} onClose={() => !saving && setModalMode(null)} title={modalMode === 'add' ? 'Add room' : `Edit room ${editingRoom?.roomNumber ?? ''}`} description={modalMode === 'edit' && editingRoom
             ? `Currently occupied by ${editingRoom.activeTenantCount ?? 0} active ${(editingRoom.activeTenantCount ?? 0) === 1 ? 'tenant' : 'tenants'}.`
-            : 'New rooms start as Available and automatically switch to Occupied when at capacity.'} lightDismiss={!saving}>
+            : 'New rooms start as Available and automatically switch to Occupied when at capacity.'} lightDismiss={!saving} busy={saving}>
         <form onSubmit={handleSaveRoom} noValidate>
           {formErrors.form && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
               <AlertBanner variant="error" title="Save denied" message={formErrors.form}/>
@@ -526,15 +551,15 @@ export function RoomsPage() {
       </ModalDialog>
 
       {/* Room Detail Modal */}
-      <ModalDialog open={Boolean(detailRoom)} onClose={() => setDetailRoom(null)} title={detailRoom ? `Room ${detailRoom.roomNumber}` : 'Room details'} footer={detailRoom && (<>
-              <button type="button" className="btn btn-secondary" onClick={() => {
-                const target = detailRoom;
-                setDetailRoom(null);
-                openEditModal(target);
-            }}>
-                Edit room
-              </button>
-              <button type="button" className="btn btn-primary" onClick={() => setDetailRoom(null)}>
+      <ModalDialog open={Boolean(detailRoom)} onClose={closeDetailModal} title={detailRoom ? `Room ${detailRoom.roomNumber}` : 'Room details'} footer={detailRoom && (<>
+              {isLandlord && (<button type="button" className="btn btn-secondary" onClick={() => {
+                    const target = detailRoom;
+                    closeDetailModal();
+                    openEditModal(target);
+                }}>
+                  Edit room
+                </button>)}
+              <button type="button" className="btn btn-primary" onClick={closeDetailModal}>
                 Close
               </button>
             </>)}>
@@ -582,7 +607,7 @@ export function RoomsPage() {
                           {occ.moveInDate ? ` · Moved in ${formatPhDate(occ.moveInDate)}` : ''}
                         </div>
                       </div>
-                      <Link to={`/tenants/${occ.id}/statement`} className="btn btn-sm btn-secondary" onClick={() => setDetailRoom(null)}>
+                      <Link to={`/tenants/${occ.id}/statement`} className="btn btn-sm btn-secondary" onClick={closeDetailModal}>
                         View statement
                       </Link>
                     </li>))}

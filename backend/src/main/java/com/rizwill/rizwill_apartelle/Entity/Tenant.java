@@ -17,6 +17,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(
@@ -62,6 +63,10 @@ public class Tenant {
 	@ManyToOne(fetch = FetchType.LAZY)
 	@JoinColumn(name = "room_id")
 	private Room room;
+
+	@Version
+	@Column(nullable = false)
+	private Long version = 0L;
 
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
@@ -162,6 +167,10 @@ public class Tenant {
 
 	public void setRoom(Room room) {
 		this.room = room;
+	}
+
+	public Long getVersion() {
+		return version;
 	}
 
 	public Instant getCreatedAt() {
