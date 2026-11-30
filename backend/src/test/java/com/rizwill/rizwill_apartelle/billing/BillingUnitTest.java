@@ -30,25 +30,38 @@ class BillingUnitTest {
 		assertThat(cashRes.displayReference()).isNull();
 		assertThat(cashRes.normalizedReference()).isNull();
 
-		// Valid GCash (9 to 13 digits with optional spaces/hyphens)
-		var gcash13 = ReferenceNumberValidator.validate(PaymentMethod.GCASH, " 1028  4931-0742-5 ");
-		assertThat(gcash13.valid()).isTrue();
-		assertThat(gcash13.displayReference()).isEqualTo("1028 4931-0742-5");
-		assertThat(gcash13.normalizedReference()).isEqualTo("1028493107425");
+		// GCash with spaces auto-strips spaces in both displayReference and normalizedReference
+		var gcashSpaced = ReferenceNumberValidator.validate(PaymentMethod.GCASH, " 6028 871 884223 ");
+		assertThat(gcashSpaced.valid()).isTrue();
+		assertThat(gcashSpaced.displayReference()).isEqualTo("6028871884223");
+		assertThat(gcashSpaced.normalizedReference()).isEqualTo("6028871884223");
 
-		var gcash9 = ReferenceNumberValidator.validate(PaymentMethod.GCASH, "884210935");
-		assertThat(gcash9.valid()).isTrue();
-		assertThat(gcash9.normalizedReference()).isEqualTo("884210935");
+		// Supports GCash alphanumeric, InstaPay 16-24, PESONet 16-35, and 9-16 Bank Transfer refs
+		assertThat(ReferenceNumberValidator.validate(PaymentMethod.GCASH, "GC884210935A").valid()).isTrue();
+		assertThat(ReferenceNumberValidator.validate(PaymentMethod.GCASH, "884210935").valid()).isTrue();
+		assertThat(ReferenceNumberValidator.validate(PaymentMethod.GCASH, "INST2026041509887766").valid()).isTrue();
+		assertThat(ReferenceNumberValidator.validate(PaymentMethod.BANK_TRANSFER, "20260415102849310742").valid()).isTrue();
+		assertThat(ReferenceNumberValidator.validate(PaymentMethod.BANK_TRANSFER, "PESO20260415BPI0000192837465012").valid()).isTrue();
+		var bankValid = ReferenceNumberValidator.validate(PaymentMethod.BANK_TRANSFER, "BPI-2026-441098");
+		assertThat(bankValid.valid()).isTrue();
+		assertThat(bankValid.displayReference()).isEqualTo("BPI-2026-441098");
+		assertThat(bankValid.normalizedReference()).isEqualTo("BPI2026441098");
 
-		// Invalid GCash (letters, too short, too long)
-		assertThat(ReferenceNumberValidator.validate(PaymentMethod.GCASH, "GCASH-88421093").code())
-				.isEqualTo("INVALID_GCASH_REFERENCE");
+		// Too short (< 9 normalized chars) or too long (> 35)
 		assertThat(ReferenceNumberValidator.validate(PaymentMethod.GCASH, "12345678").code())
 				.isEqualTo("INVALID_GCASH_REFERENCE");
-		assertThat(ReferenceNumberValidator.validate(PaymentMethod.GCASH, "10284931074259").code())
+		assertThat(ReferenceNumberValidator.validate(PaymentMethod.GCASH, "A".repeat(35) + "1").code())
 				.isEqualTo("INVALID_GCASH_REFERENCE");
+		assertThat(ReferenceNumberValidator.validate(PaymentMethod.BANK_TRANSFER, "BP1234").code())
+				.isEqualTo("INVALID_BANK_REFERENCE");
 
-		// Fake GCash patterns
+		// Invalid symbols or missing digits
+		assertThat(ReferenceNumberValidator.validate(PaymentMethod.BANK_TRANSFER, "BPIONLYTEXT").code())
+				.isEqualTo("INVALID_BANK_REFERENCE");
+		assertThat(ReferenceNumberValidator.validate(PaymentMethod.BANK_TRANSFER, "BPI@2026!").code())
+				.isEqualTo("INVALID_BANK_REFERENCE");
+
+		// Fake GCash & Bank Transfer patterns
 		assertThat(ReferenceNumberValidator.validate(PaymentMethod.GCASH, "0000000000000").code())
 				.isEqualTo("FAKE_REFERENCE_NUMBER");
 		assertThat(ReferenceNumberValidator.validate(PaymentMethod.GCASH, "1234567890123").code())
@@ -59,21 +72,6 @@ class BillingUnitTest {
 				.isEqualTo("FAKE_REFERENCE_NUMBER");
 		assertThat(ReferenceNumberValidator.validate(PaymentMethod.GCASH, "9876543210").code())
 				.isEqualTo("FAKE_REFERENCE_NUMBER");
-
-		// Valid Bank Transfer (6 to 30 alphanumeric + at least 1 digit)
-		var bankValid = ReferenceNumberValidator.validate(PaymentMethod.BANK_TRANSFER, "BPI-2026-441098");
-		assertThat(bankValid.valid()).isTrue();
-		assertThat(bankValid.normalizedReference()).isEqualTo("BPI2026441098");
-
-		// Invalid Bank Transfer (missing digit, special symbols, too short)
-		assertThat(ReferenceNumberValidator.validate(PaymentMethod.BANK_TRANSFER, "BPIONLY").code())
-				.isEqualTo("INVALID_BANK_REFERENCE");
-		assertThat(ReferenceNumberValidator.validate(PaymentMethod.BANK_TRANSFER, "BPI@2026!").code())
-				.isEqualTo("INVALID_BANK_REFERENCE");
-		assertThat(ReferenceNumberValidator.validate(PaymentMethod.BANK_TRANSFER, "BP12").code())
-				.isEqualTo("INVALID_BANK_REFERENCE");
-
-		// Fake Bank Transfer patterns
 		assertThat(ReferenceNumberValidator.validate(PaymentMethod.BANK_TRANSFER, "BPI-000000").code())
 				.isEqualTo("FAKE_REFERENCE_NUMBER");
 		assertThat(ReferenceNumberValidator.validate(PaymentMethod.BANK_TRANSFER, "AB1AB1AB1").code())

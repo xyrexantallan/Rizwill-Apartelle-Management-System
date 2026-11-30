@@ -8,11 +8,10 @@ import com.rizwill.rizwill_apartelle.Entity.PaymentMethod;
 public final class ReferenceNumberValidator {
 
 	private static final int MAX_RAW_LENGTH = 120;
+	private static final Pattern STRIP_SPACES = Pattern.compile("\\s+");
 	private static final Pattern STRIP_SEPARATORS = Pattern.compile("[\\s\\-]+");
-	private static final Pattern GCASH_INPUT_CHARS = Pattern.compile("^[0-9\\s\\-]+$");
-	private static final Pattern GCASH_NORMALIZED = Pattern.compile("^\\d{9,13}$");
-	private static final Pattern BANK_INPUT_CHARS = Pattern.compile("^[A-Za-z0-9\\s\\-]+$");
-	private static final Pattern BANK_NORMALIZED = Pattern.compile("^[A-Z0-9]{6,30}$");
+	private static final Pattern REF_COMPACT_CHARS = Pattern.compile("^[A-Za-z0-9\\-]+$");
+	private static final Pattern REF_NORMALIZED = Pattern.compile("^[A-Z0-9]{9,35}$");
 	private static final Pattern HAS_DIGIT = Pattern.compile(".*\\d.*");
 
 	private ReferenceNumberValidator() {
@@ -51,8 +50,8 @@ public final class ReferenceNumberValidator {
 		}
 
 		String methodLabel = method == PaymentMethod.GCASH ? "GCash" : "Bank Transfer";
-		String trimmed = raw == null ? null : raw.trim();
-		if (trimmed == null || trimmed.isEmpty()) {
+		String compact = raw == null ? null : STRIP_SPACES.matcher(raw).replaceAll("");
+		if (compact == null || compact.isEmpty()) {
 			return new ValidationResult(
 					false,
 					"REFERENCE_NUMBER_REQUIRED",
@@ -62,67 +61,36 @@ public final class ReferenceNumberValidator {
 			);
 		}
 
-		if (trimmed.length() > MAX_RAW_LENGTH) {
+		if (raw.trim().length() > MAX_RAW_LENGTH) {
 			return new ValidationResult(
 					false,
 					"REFERENCE_NUMBER_TOO_LONG",
 					"Reference number must not exceed " + MAX_RAW_LENGTH + " characters.",
-					trimmed,
-					normalize(trimmed)
+					compact,
+					normalize(compact)
 			);
 		}
 
-		String display = NameNormalizer.normalizeWhitespace(trimmed);
-		String normalized = normalize(trimmed);
+		String display = compact.toUpperCase(Locale.ROOT);
+		String normalized = normalize(compact);
+		String invalidCode = method == PaymentMethod.GCASH ? "INVALID_GCASH_REFERENCE" : "INVALID_BANK_REFERENCE";
 
-		if (method == PaymentMethod.GCASH) {
-			if (!GCASH_INPUT_CHARS.matcher(trimmed).matches()) {
-				return new ValidationResult(
-						false,
-						"INVALID_GCASH_REFERENCE",
-						"GCash reference number must contain digits only (9 to 13 digits, e.g., 1028 4931 0742 5).",
-						display,
-						normalized
-				);
-			}
-			if (normalized == null || !GCASH_NORMALIZED.matcher(normalized).matches()) {
-				return new ValidationResult(
-						false,
-						"INVALID_GCASH_REFERENCE",
-						"GCash reference number must be 9 to 13 digits.",
-						display,
-						normalized
-				);
-			}
-			if (isObviouslyFake(normalized)) {
-				return new ValidationResult(
-						false,
-						"FAKE_REFERENCE_NUMBER",
-						"GCash reference number looks like a placeholder or sequential number. Enter the real reference from the receipt.",
-						display,
-						normalized
-				);
-			}
-			return new ValidationResult(true, null, null, display, normalized);
-		}
-
-		// BANK_TRANSFER
-		if (!BANK_INPUT_CHARS.matcher(trimmed).matches()) {
+		if (!REF_COMPACT_CHARS.matcher(compact).matches()) {
 			return new ValidationResult(
 					false,
-					"INVALID_BANK_REFERENCE",
-					"Bank transfer reference number may only contain letters, digits, spaces, and hyphens.",
+					invalidCode,
+					methodLabel + " reference number may only contain letters, digits, and hyphens (spaces are stripped automatically).",
 					display,
 					normalized
 			);
 		}
 		if (normalized == null
-				|| !BANK_NORMALIZED.matcher(normalized).matches()
+				|| !REF_NORMALIZED.matcher(normalized).matches()
 				|| !HAS_DIGIT.matcher(normalized).matches()) {
 			return new ValidationResult(
 					false,
-					"INVALID_BANK_REFERENCE",
-					"Bank transfer reference number must be 6 to 30 letters and digits and include at least one digit.",
+					invalidCode,
+					methodLabel + " reference or InstaPay/PESONet trace number must be 9 to 35 letters and digits and include at least one digit.",
 					display,
 					normalized
 			);
@@ -131,7 +99,7 @@ public final class ReferenceNumberValidator {
 			return new ValidationResult(
 					false,
 					"FAKE_REFERENCE_NUMBER",
-					"Bank transfer reference number looks like a placeholder or repeated pattern. Enter the real reference from the transfer slip.",
+					methodLabel + " reference number looks like a placeholder or repeated pattern. Enter the real reference from the receipt.",
 					display,
 					normalized
 			);
