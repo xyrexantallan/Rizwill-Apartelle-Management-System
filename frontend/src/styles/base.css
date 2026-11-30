@@ -91,6 +91,18 @@ input[type='radio'] {
   accent-color: var(--color-wall-teal);
 }
 
+/* Remove browser increment/decrement stepper arrows on numeric inputs */
+input[type='number']::-webkit-inner-spin-button,
+input[type='number']::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type='number'] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
 /* Accessible focus indicators */
 :focus-visible {
   outline: var(--focus-ring);
