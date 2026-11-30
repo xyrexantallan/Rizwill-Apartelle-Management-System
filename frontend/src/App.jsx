@@ -15,6 +15,7 @@ import { RepairApprovalsPage } from './pages/RepairApprovalsPage';
 import { RepairRequestsPage } from './pages/RepairRequestsPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { RoomsPage } from './pages/RoomsPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { TenantsPage } from './pages/TenantsPage';
 import { TenantStatementPage } from './pages/TenantStatementPage';
 import { UsersPage } from './pages/UsersPage';
@@ -53,6 +54,9 @@ export function App() {
                 </RequireLandlord>}/>
             <Route path="/audit" element={<RequireLandlord>
                   <AuditTrailPage />
+                </RequireLandlord>}/>
+            <Route path="/settings" element={<RequireLandlord>
+                  <SettingsPage />
                 </RequireLandlord>}/>
             <Route path="/account" element={<MyAccountPage />}/>
           </Route>

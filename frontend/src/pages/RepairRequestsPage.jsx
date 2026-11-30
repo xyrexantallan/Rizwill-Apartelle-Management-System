@@ -662,6 +662,7 @@ export function RepairRequestsPage() {
         Number.isFinite(parsedEstimatedCost) &&
         parsedEstimatedCost > 0;
     const autoApproveLimit = summary?.autoApproveLimit ?? 500;
+    const caretakerOverrunPercent = summary?.caretakerOverrunPercent ?? 20;
     const willAutoApprove = hasValidEstimate && parsedEstimatedCost <= autoApproveLimit;
     // Live variance preview for Complete modal
     const parsedActualCost = Number(completeForm.actualCost.trim());
@@ -669,7 +670,7 @@ export function RepairRequestsPage() {
         completeForm.actualCost.trim() !== '' &&
         Number.isFinite(parsedActualCost) &&
         parsedActualCost > 0
-        ? computeCostVariance(completeTarget.estimatedCost, parsedActualCost)
+        ? computeCostVariance(completeTarget.estimatedCost, parsedActualCost, caretakerOverrunPercent)
         : null;
     // Normalized phone preview for Dispatch modal
     const dispatchPhoneCheck = dispatchForm.repairerContact.trim()
@@ -1027,24 +1028,24 @@ export function RepairRequestsPage() {
                 </select>)}
             </FormField>
 
-            <FormField id={fReportedDateId} label="Reported date" required hint="Cannot be in the future." error={repairFormErrors.reportedDate}>
+            <FormField id={fReportedDateId} label="Reported date" required hint="Today or earlier" error={repairFormErrors.reportedDate}>
               {(fieldProps) => (<input {...fieldProps} ref={reportedDateRef} type="date" className="form-input tabular-nums" value={repairForm.reportedDate} min="2015-01-01" max={todayIso} onChange={(e) => updateRepairField('reportedDate', e.target.value)} disabled={savingRepair} required/>)}
             </FormField>
           </div>
 
           <div style={{ marginBlockStart: 'var(--space-3)' }}>
-            <FormField id={fEstimatedCostId} label="Estimated cost (₱)" required hint={`Current auto-approve limit: ${formatPeso(autoApproveLimit)}`} error={repairFormErrors.estimatedCost}>
+            <FormField id={fEstimatedCostId} label="Estimated cost (₱)" required hint={`Auto-approve limit: ${formatPeso(autoApproveLimit)}`} error={repairFormErrors.estimatedCost}>
               {(fieldProps) => (<input {...fieldProps} ref={costInputRef} type="number" inputMode="decimal" step="0.01" min="0.01" max="1000000" className="form-input tabular-nums" value={repairForm.estimatedCost} onChange={(e) => updateRepairField('estimatedCost', e.target.value)} placeholder="0.00" disabled={savingRepair} required/>)}
             </FormField>
           </div>
 
           {hasValidEstimate && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
               <AlertBanner variant={willAutoApprove ? 'info' : 'warning'} message={willAutoApprove
-                ? `Estimated cost is within ${formatPeso(autoApproveLimit)} — this request will be approved automatically.`
-                : `Estimated cost exceeds ${formatPeso(autoApproveLimit)} — this request will wait for Landlord approval.`}/>
+                ? `Within ${formatPeso(autoApproveLimit)} — auto-approved.`
+                : `Exceeds ${formatPeso(autoApproveLimit)} — requires Landlord approval.`}/>
             </div>)}
 
-          <FormField id={fDescriptionId} label="Issue description" required hint="Describe what needs repair and any parts or work required." error={repairFormErrors.description}>
+          <FormField id={fDescriptionId} label="Issue description" required hint="Issue and parts/work needed" error={repairFormErrors.description}>
             {(fieldProps) => (<textarea {...fieldProps} ref={descRef} className="form-textarea" value={repairForm.description} onChange={(e) => updateRepairField('description', e.target.value)} maxLength={2000} placeholder="e.g. Leaking sink trap under the bathroom basin" disabled={savingRepair} required/>)}
           </FormField>
 
@@ -1286,7 +1287,7 @@ export function RepairRequestsPage() {
 
           <FormField id={dContactId} label="Repairer mobile number" required hint={dispatchPhoneCheck?.valid
             ? `Normalized: ${formatPhPhoneDisplay(dispatchPhoneCheck.normalized)}`
-            : 'Philippine mobile format: 09XXXXXXXXX or +639XXXXXXXXX.'} error={dispatchErrors.repairerContact}>
+            : '09XXXXXXXXX or +639XXXXXXXXX'} error={dispatchErrors.repairerContact}>
             {(fieldProps) => (<input {...fieldProps} type="tel" inputMode="tel" className="form-input tabular-nums" value={dispatchForm.repairerContact} onChange={(e) => updateDispatchField('repairerContact', e.target.value)} placeholder="0917 555 0192" disabled={dispatching} required/>)}
           </FormField>
 
@@ -1378,7 +1379,7 @@ export function RepairRequestsPage() {
                 </div>
               </div>
 
-              {!isLandlord && completeVariance.exceedsCaretakerCap && (<AlertBanner variant="warning" title="Exceeds +20% Caretaker completion cap" message={`Actual cost is more than 20% above the estimate (maximum ${formatPeso(completeVariance.caretakerMaxCost)} for Caretakers). Only the Landlord can complete this repair.`}/>)}
+              {!isLandlord && completeVariance.exceedsCaretakerCap && (<AlertBanner variant="warning" title={`Exceeds +${caretakerOverrunPercent}% Caretaker completion cap`} message={`Actual cost is more than ${caretakerOverrunPercent}% above the estimate (max ${formatPeso(completeVariance.caretakerMaxCost)} for Caretakers). Only the Landlord can complete it.`}/>)}
             </div>)}
 
           <div className="button-row button-row--end" style={{ marginBlockStart: 'var(--space-4)' }}>
@@ -1408,7 +1409,7 @@ export function RepairRequestsPage() {
                     setLimitModalOpen(false);
             }} title="Repair auto-approve limit" description="Requests with an estimated cost at or below this amount are approved automatically." size="sm" lightDismiss={false}>
           <form onSubmit={handleSaveAutoApproveLimit} noValidate>
-            <FormField id={limitFieldId} label="Auto-approve limit (₱)" required hint="Set to 0.00 to require Landlord approval for every repair request." error={limitError}>
+            <FormField id={limitFieldId} label="Auto-approve limit (₱)" required hint="0.00 = Landlord approval for all" error={limitError}>
               {(fieldProps) => (<input {...fieldProps} type="number" inputMode="decimal" step="0.01" min="0" max="1000000" className="form-input tabular-nums" value={limitInput} onChange={(e) => {
                     setLimitInput(e.target.value);
                     setLimitError(e.target.value.trim() ? (validateLimitInput(e.target.value) ?? null) : null);

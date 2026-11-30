@@ -1,6 +1,7 @@
 package com.rizwill.rizwill_apartelle.Service;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -56,7 +57,7 @@ import com.rizwill.rizwill_apartelle.Entity.RepairStatus;
 public class RepairService {
 
 	public static final BigDecimal MAX_REPAIR_COST = new BigDecimal("1000000.00");
-	private static final BigDecimal CARETAKER_OVERRUN_MULTIPLIER = new BigDecimal("1.20");
+	private static final BigDecimal DEFAULT_CARETAKER_OVERRUN_PERCENT = new BigDecimal("20.00");
 	private static final LocalDate MIN_REPORTED_DATE = LocalDate.of(2015, 1, 1);
 	private static final int MIN_DESCRIPTION_LENGTH = 5;
 	private static final int MIN_REASON_LENGTH = 5;
@@ -154,6 +155,7 @@ public class RepairService {
 				)
 		);
 		BigDecimal autoApproveLimit = MoneyUtils.scale(appSettingService.getRepairAutoApproveLimit());
+		BigDecimal caretakerOverrunPercent = getCaretakerOverrunPercent();
 
 		return new RepairSummaryDto(
 				pendingApprovalsCount,
@@ -161,8 +163,14 @@ public class RepairService {
 				monthlyCost,
 				targetMonth.toString(),
 				autoApproveLimit,
-				urgentPendingCount
+				urgentPendingCount,
+				caretakerOverrunPercent
 		);
+	}
+
+	private BigDecimal getCaretakerOverrunPercent() {
+		BigDecimal configured = appSettingService.getRepairCaretakerOverrunPercent();
+		return configured != null ? MoneyUtils.scale(configured) : DEFAULT_CARETAKER_OVERRUN_PERCENT;
 	}
 
 	@Transactional(readOnly = true)
@@ -758,11 +766,16 @@ public class RepairService {
 			);
 		}
 
-		BigDecimal maxCaretakerCost = repair.getEstimatedCost().multiply(CARETAKER_OVERRUN_MULTIPLIER);
+		BigDecimal overrunPercent = getCaretakerOverrunPercent();
+		BigDecimal overrunMultiplier = BigDecimal.ONE.add(
+				overrunPercent.divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP)
+		);
+		BigDecimal maxCaretakerCost = MoneyUtils.scale(repair.getEstimatedCost().multiply(overrunMultiplier));
 		if (effectiveActor.getRole() != Role.LANDLORD && actualCost.compareTo(maxCaretakerCost) > 0) {
+			String pctLabel = overrunPercent.stripTrailingZeros().toPlainString();
 			throw BusinessRuleException.forbidden(
 					"COST_OVERRUN_LANDLORD_REQUIRED",
-					"Actual cost exceeds the estimate by more than 20%. Only the Landlord can complete this repair."
+					"Actual cost exceeds the estimate by more than " + pctLabel + "%. Only the Landlord can complete this repair."
 			);
 		}
 

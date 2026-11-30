@@ -65,14 +65,19 @@ export function getCurrentPhMonth() {
 export function formatMonthLabel(yearMonth) {
     return formatPhYearMonth(yearMonth);
 }
-export function computeCostVariance(estimated, actual) {
+export function computeCostVariance(estimated, actual, overrunPercent = 20) {
+    const safePct = Number.isFinite(Number(overrunPercent)) && Number(overrunPercent) >= 0
+        ? Number(overrunPercent)
+        : 20;
     const variance = Math.round((actual - estimated) * 100) / 100;
     const percent = estimated > 0 ? Math.round(((actual - estimated) / estimated) * 10000) / 100 : null;
-    const caretakerMaxCost = Math.round(estimated * 1.2 * 100) / 100;
-    const exceedsCaretakerCap = Math.round(actual * 100) > Math.round(estimated * 120);
+    const multiplier = 1 + safePct / 100;
+    const caretakerMaxCost = Math.round(estimated * multiplier * 100) / 100;
+    const exceedsCaretakerCap = Math.round(actual * 100) > Math.round(estimated * multiplier * 100);
     return {
         variance,
         percent,
+        overrunPercent: safePct,
         exceedsCaretakerCap,
         caretakerMaxCost,
     };

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { AlertCircle, Banknote, BedDouble, CheckSquare, ClipboardCheck, FileText, History, LayoutDashboard, LogOut, Menu, Receipt, ShieldBan, UserCircle, Users, Wrench, } from 'lucide-react';
+import { AlertCircle, Banknote, BedDouble, CheckSquare, ClipboardCheck, FileText, History, LayoutDashboard, LogOut, Menu, Receipt, Settings, ShieldBan, UserCircle, Users, Wrench, } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
 import { getTodayPhDisplay } from '../utils/format';
 import { ModalDialog } from './ModalDialog';
@@ -52,6 +52,7 @@ const NAV_GROUPS = [
         items: [
             { to: '/users', label: 'User management', Icon: Users, landlordOnly: true },
             { to: '/audit', label: 'Audit trail', Icon: History, landlordOnly: true },
+            { to: '/settings', label: 'Settings', Icon: Settings, landlordOnly: true },
         ],
     },
 ];
@@ -200,6 +201,10 @@ function ShellChrome({ children }) {
               <Link to="/audit" className="more-drawer-link">
                 <History size={18} aria-hidden="true"/>
                 <span>Audit trail</span>
+              </Link>
+              <Link to="/settings" className="more-drawer-link">
+                <Settings size={18} aria-hidden="true"/>
+                <span>Settings</span>
               </Link>
             </div>)}
 

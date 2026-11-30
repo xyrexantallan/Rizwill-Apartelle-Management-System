@@ -487,7 +487,7 @@ export function RoomsPage() {
             </div>)}
 
           <div className="form-grid">
-            <FormField id={roomNumId} label="Room number" hint="Unique identifier (e.g. 101, 204-A)." required error={formErrors.roomNumber}>
+            <FormField id={roomNumId} label="Room number" hint="e.g. 101, 204-A" required error={formErrors.roomNumber}>
               {(fieldProps) => (<input {...fieldProps} ref={roomNumRef} type="text" className="form-input" value={form.roomNumber} onChange={(e) => updateFormField('roomNumber', e.target.value)} maxLength={30} required autoFocus disabled={saving}/>)}
             </FormField>
 
@@ -500,17 +500,17 @@ export function RoomsPage() {
             </FormField>
 
             <FormField id={capacityId} label="Capacity (beds)" hint={modalMode === 'edit' && editingRoom
-            ? `1–20 beds; cannot be lower than ${editingRoom.activeTenantCount ?? 0} active tenant(s).`
-            : 'Maximum active tenants allowed in this room (1–20 beds).'} required error={formErrors.capacity}>
+            ? `1–20 beds (min ${editingRoom.activeTenantCount ?? 0} occupied)`
+            : '1–20 beds'} required error={formErrors.capacity}>
               {(fieldProps) => (<input {...fieldProps} ref={capacityRef} type="number" inputMode="numeric" min={1} max={20} step={1} className="form-input tabular-nums" value={form.capacity} onChange={(e) => updateFormField('capacity', e.target.value)} required disabled={saving}/>)}
             </FormField>
 
-            <FormField id={rateId} label="Monthly rate (₱)" hint="Standard monthly rent in Philippine Pesos (up to ₱500,000.00)." required error={formErrors.monthlyRate}>
+            <FormField id={rateId} label="Monthly rate (₱)" hint="Up to ₱500,000/month" required error={formErrors.monthlyRate}>
               {(fieldProps) => (<input {...fieldProps} ref={rateRef} type="number" inputMode="decimal" min="0.01" max="500000" step="0.01" className="form-input tabular-nums" value={form.monthlyRate} onChange={(e) => updateFormField('monthlyRate', e.target.value)} placeholder="4500.00" required disabled={saving}/>)}
             </FormField>
           </div>
 
-          <FormField id={notesId} label="Notes" hint="Optional features (e.g. aircon, private CR, floor).">
+          <FormField id={notesId} label="Notes" hint="e.g. Aircon, private CR, 2nd floor">
             {(fieldProps) => (<textarea {...fieldProps} className="form-textarea" value={form.notes} onChange={(e) => updateFormField('notes', e.target.value)} maxLength={500} disabled={saving}/>)}
           </FormField>
 
