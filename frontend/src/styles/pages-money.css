@@ -1,35 +1,6 @@
 /* Page-specific styles for billing, payments, statements, and repairs screens */
 /* Strictly uses the 9-color Rizwill palette variables from tokens.css */
 
-.payment-method-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1.55fr);
-  gap: var(--space-2);
-}
-
-.payment-method-grid .btn {
-  min-height: var(--tap-target-min);
-  padding-inline: 8px;
-  white-space: nowrap;
-}
-
-.ref-check-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-block-start: var(--space-1);
-  font-size: var(--text-xs);
-  font-weight: 500;
-}
-
-.ref-check-status--checking {
-  color: var(--color-muted-ink);
-}
-
-.ref-check-status--valid {
-  color: var(--color-stamp-green);
-}
-
 .money-month-input {
   width: auto;
   min-height: var(--tap-target-min);
@@ -344,11 +315,6 @@ dialog.modal-dialog.modal-dialog--bulk {
 }
 
 @media (max-width: 768px) {
-  .money-touch-target {
-    min-height: var(--tap-target-min) !important;
-    padding-inline: 10px;
-  }
-
   .money-tel-link {
     min-height: var(--tap-target-min);
   }

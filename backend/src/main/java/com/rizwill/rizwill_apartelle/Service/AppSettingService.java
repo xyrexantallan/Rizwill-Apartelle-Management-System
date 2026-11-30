@@ -4,10 +4,19 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
+import com.rizwill.rizwill_apartelle.Common.AuditMapBuilder;
 import com.rizwill.rizwill_apartelle.Common.BusinessRuleException;
 import com.rizwill.rizwill_apartelle.Common.MoneyUtils;
 import com.rizwill.rizwill_apartelle.Common.ResourceNotFoundException;
+import com.rizwill.rizwill_apartelle.Dto.AppSettingDto;
+import com.rizwill.rizwill_apartelle.Dto.UpdateSettingRequest;
+import com.rizwill.rizwill_apartelle.Entity.AppSetting;
+import com.rizwill.rizwill_apartelle.Entity.AuditAction;
+import com.rizwill.rizwill_apartelle.Entity.AuditEntityType;
+import com.rizwill.rizwill_apartelle.Repository.AppSettingRepository;
 import com.rizwill.rizwill_apartelle.Security.AppProperties;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -15,10 +24,6 @@ import org.springframework.core.annotation.Order;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.rizwill.rizwill_apartelle.Entity.AppSetting;
-import com.rizwill.rizwill_apartelle.Dto.AppSettingDto;
-import com.rizwill.rizwill_apartelle.Repository.AppSettingRepository;
-import com.rizwill.rizwill_apartelle.Dto.UpdateSettingRequest;
 
 @Service
 @Order(2)
@@ -44,17 +49,28 @@ public class AppSettingService implements ApplicationRunner {
 	public static final BigDecimal DEFAULT_REPAIR_CARETAKER_OVERRUN_PERCENT = new BigDecimal("20.00");
 	public static final BigDecimal MAX_CARETAKER_OVERRUN_PERCENT = new BigDecimal("200.00");
 
+	public static final Set<String> ALLOWED_KEYS = Set.of(
+			KEY_REPAIR_AUTO_APPROVE_LIMIT,
+			KEY_DEFAULT_ELECTRICITY_RATE,
+			KEY_DEFAULT_WATER_RATE,
+			KEY_DEFAULT_BILL_DUE_DAY,
+			KEY_REPAIR_CARETAKER_OVERRUN_PERCENT
+	);
+
 	private final AppSettingRepository settingRepository;
 	private final AppProperties appProperties;
+	private final AuditService auditService;
 	private final Clock clock;
 
 	public AppSettingService(
 			AppSettingRepository settingRepository,
 			AppProperties appProperties,
+			AuditService auditService,
 			Clock clock
 	) {
 		this.settingRepository = settingRepository;
 		this.appProperties = appProperties;
+		this.auditService = auditService;
 		this.clock = clock;
 	}
 
@@ -191,14 +207,19 @@ public class AppSettingService implements ApplicationRunner {
 
 	@Transactional(readOnly = true)
 	public AppSettingDto findByKey(String key) {
-		AppSetting setting = settingRepository.findById(key)
-				.orElseThrow(() -> new ResourceNotFoundException("Setting", key));
-		return AppSettingDto.from(setting);
+		String trimmedKey = key != null ? key.trim() : "";
+		if (!ALLOWED_KEYS.contains(trimmedKey)) {
+			throw new ResourceNotFoundException("Setting", trimmedKey);
+		}
+		return AppSettingDto.from(ResourceNotFoundException.requireFound(settingRepository.findById(trimmedKey), "Setting", trimmedKey));
 	}
 
 	@Transactional
 	public AppSettingDto update(String key, UpdateSettingRequest request) {
-		String trimmedKey = key.trim();
+		String trimmedKey = key != null ? key.trim() : "";
+		if (!ALLOWED_KEYS.contains(trimmedKey)) {
+			throw new ResourceNotFoundException("Setting", trimmedKey);
+		}
 		String value = request.settingValue().trim();
 
 		if (KEY_REPAIR_AUTO_APPROVE_LIMIT.equals(trimmedKey)) {
@@ -264,11 +285,33 @@ public class AppSettingService implements ApplicationRunner {
 		final String finalValue = value;
 		AppSetting setting = settingRepository.findById(trimmedKey)
 				.orElseGet(() -> new AppSetting(trimmedKey, finalValue, request.description(), clock.instant()));
+		String beforeValue = setting.getSettingValue();
+		String beforeDescription = setting.getDescription();
 		setting.setSettingValue(finalValue);
 		if (request.description() != null) {
 			setting.setDescription(request.description().trim());
 		}
 		setting.setUpdatedAt(clock.instant());
-		return AppSettingDto.from(settingRepository.save(setting));
+		AppSetting saved = settingRepository.save(setting);
+
+		Map<String, Object> oldValues = AuditMapBuilder.of()
+				.put("settingKey", trimmedKey)
+				.put("settingValue", beforeValue)
+				.put("description", beforeDescription)
+				.build();
+		Map<String, Object> newValues = AuditMapBuilder.of()
+				.put("settingKey", trimmedKey)
+				.put("settingValue", saved.getSettingValue())
+				.put("description", saved.getDescription())
+				.build();
+		auditService.record(
+				AuditAction.SETTING_UPDATE,
+				AuditEntityType.SETTING,
+				null,
+				"Updated setting " + trimmedKey + " to " + saved.getSettingValue(),
+				oldValues,
+				newValues
+		);
+		return AppSettingDto.from(saved);
 	}
 }
