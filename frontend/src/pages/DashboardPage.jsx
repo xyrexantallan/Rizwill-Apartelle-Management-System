@@ -276,7 +276,8 @@ export function DashboardPage() {
                           <div className="action-list-text">
                             <span className="action-list-primary">{visitor.visitorName}</span>
                             <span className="action-list-secondary tabular-nums">
-                              Visiting {visitor.tenantName} · {visitor.maskedContactNumber}
+                              Visiting {visitor.tenantName}
+                              {visitor.maskedContactNumber ? ` · ${visitor.maskedContactNumber}` : ''}
                             </span>
                           </div>
                         </div>

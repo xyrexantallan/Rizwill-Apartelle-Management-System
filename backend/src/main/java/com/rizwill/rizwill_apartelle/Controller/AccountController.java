@@ -30,7 +30,7 @@ public class AccountController {
 	}
 
 	@PutMapping
-	public UserDto updateMyAccount(@Valid @RequestBody UpdateAccountRequest request) {
+	public LoginResponse updateMyAccount(@Valid @RequestBody UpdateAccountRequest request) {
 		return userService.updateMyAccount(SecurityUtils.currentUser(), request);
 	}
 

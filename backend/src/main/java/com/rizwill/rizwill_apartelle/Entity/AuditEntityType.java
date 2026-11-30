@@ -6,5 +6,6 @@ public enum AuditEntityType {
 	REPAIR,
 	BLOCKLIST,
 	VISITOR,
-	USER
+	USER,
+	SETTING
 }

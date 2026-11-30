@@ -2,10 +2,18 @@ import { useId, useRef, useState } from 'react';
 import { FormField } from './FormField';
 import { ModalDialog } from './ModalDialog';
 export function ConfirmDialog({ open, onClose, onConfirm, title, message, confirmLabel = 'Confirm', cancelLabel = 'Cancel', variant = 'primary', requireReason = false, minReasonLength = 0, reasonLabel = 'Reason', reasonPlaceholder = 'Enter the reason for this action', loading = false, }) {
+    const [prevOpen, setPrevOpen] = useState(open);
     const [reason, setReason] = useState('');
     const [reasonError, setReasonError] = useState(null);
     const submittingRef = useRef(false);
     const reasonId = useId();
+    if (open !== prevOpen) {
+        setPrevOpen(open);
+        if (!open) {
+            setReason('');
+            setReasonError(null);
+        }
+    }
     const handleClose = () => {
         if (loading || submittingRef.current)
             return;
@@ -31,6 +39,9 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, message, confir
         try {
             await onConfirm(requireReason ? trimmed : undefined);
             setReason('');
+        }
+        catch {
+            // Callers handle error feedback; prevent unhandled promise rejection
         }
         finally {
             submittingRef.current = false;

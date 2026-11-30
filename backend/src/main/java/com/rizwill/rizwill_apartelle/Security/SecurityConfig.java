@@ -24,6 +24,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -61,6 +62,14 @@ public class SecurityConfig {
 		http
 				.csrf(AbstractHttpConfigurer::disable)
 				.cors(Customizer.withDefaults())
+				.headers(headers -> headers
+						.contentTypeOptions(Customizer.withDefaults())
+						.frameOptions(frame -> frame.deny())
+						.referrerPolicy(referrer -> referrer
+								.policy(ReferrerPolicyHeaderWriter.ReferrerPolicy.STRICT_ORIGIN_WHEN_CROSS_ORIGIN))
+						.permissionsPolicyHeader(permissions -> permissions
+								.policy("camera=(), microphone=(), geolocation=(), payment=()"))
+				)
 				.sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 				.authorizeHttpRequests(auth -> auth
 						.requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
@@ -71,6 +80,8 @@ public class SecurityConfig {
 								"/api/auth/validate-reset-token",
 								"/error"
 						).permitAll()
+						.requestMatchers("/actuator/health", "/actuator/health/**").authenticated()
+						.requestMatchers("/actuator/**").hasRole("LANDLORD")
 						.anyRequest().authenticated()
 				)
 				.exceptionHandling(ex -> ex
@@ -97,9 +108,11 @@ public class SecurityConfig {
 				}
 			}
 		}
-		// Vite moves to 5174, 5175... when 5173 is busy, so allow any local dev port.
-		origins.add("http://localhost:[*]");
-		origins.add("http://127.0.0.1:[*]");
+		if (appProperties.getCors().isAllowLocalhost()) {
+			// Vite moves to 5174, 5175... when 5173 is busy, so allow local dev ports only when opted in.
+			origins.add("http://localhost:[*]");
+			origins.add("http://127.0.0.1:[*]");
+		}
 		config.setAllowedOriginPatterns(origins);
 		config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
 		config.setAllowedHeaders(List.of("*"));

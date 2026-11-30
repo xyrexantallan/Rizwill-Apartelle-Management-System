@@ -3,9 +3,11 @@ package com.rizwill.rizwill_apartelle.auth;
 import java.math.BigDecimal;
 
 import com.rizwill.rizwill_apartelle.Common.BusinessRuleException;
+import com.rizwill.rizwill_apartelle.Common.CsvUtils;
 import com.rizwill.rizwill_apartelle.Common.MoneyUtils;
 import com.rizwill.rizwill_apartelle.Common.NameNormalizer;
 import com.rizwill.rizwill_apartelle.Common.PhoneNormalizer;
+import com.rizwill.rizwill_apartelle.Security.JwtService;
 import com.rizwill.rizwill_apartelle.Service.PasswordValidator;
 import org.junit.jupiter.api.Test;
 
@@ -65,5 +67,33 @@ class NormalizerAndValidatorTest {
 		assertThatThrownBy(() -> PasswordValidator.validate("weakpass"))
 				.isInstanceOf(BusinessRuleException.class)
 				.hasMessageContaining("at least 8 characters");
+	}
+
+	@Test
+	void jwtServiceValidateSecretRejectsBlankShortAndPlaceholders() {
+		assertThatThrownBy(() -> JwtService.validateSecret(null))
+				.isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> JwtService.validateSecret("   "))
+				.isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> JwtService.validateSecret("too-short-secret-123"))
+				.isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> JwtService.validateSecret("change-this-to-a-strong-random-jwt-secret-key-at-least-32-chars"))
+				.isInstanceOf(IllegalStateException.class);
+		assertThatThrownBy(() -> JwtService.validateSecret("rizwill-apartelle-dev-jwt-secret-key-change-me-in-production-2026!"))
+				.isInstanceOf(IllegalStateException.class);
+
+		JwtService.validateSecret("prod-signing-key-9f8e7d6c5b4a3210-with-sufficient-entropy");
+	}
+
+	@Test
+	void csvUtilsEscapeCellNeutralizesLeadingWhitespaceNewlinesAndPipes() {
+		assertThat(CsvUtils.escapeCell("=1+1")).isEqualTo("'=1+1");
+		assertThat(CsvUtils.escapeCell("   =CMD|' /C calc'!A0")).isEqualTo("'   =CMD|' /C calc'!A0");
+		assertThat(CsvUtils.escapeCell("  +SUM(A1:A2)")).isEqualTo("'  +SUM(A1:A2)");
+		assertThat(CsvUtils.escapeCell("|calc")).isEqualTo("'|calc");
+		assertThat(CsvUtils.escapeCell("  |calc")).isEqualTo("'  |calc");
+		assertThat(CsvUtils.escapeCell("\n=1+1")).isEqualTo("\"'\n=1+1\"");
+		assertThat(CsvUtils.escapeCell("Room 101")).isEqualTo("Room 101");
+		assertThat(CsvUtils.escapeCell("Line1\nLine2")).isEqualTo("\"Line1\nLine2\"");
 	}
 }

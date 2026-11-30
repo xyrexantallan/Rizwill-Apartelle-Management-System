@@ -1009,6 +1009,22 @@
   margin-block-end: 0;
 }
 
+.form-fieldset {
+  border: none;
+  margin: 0 0 var(--space-3);
+  padding: 0;
+  min-inline-size: 0;
+}
+
+.form-fieldset:last-child {
+  margin-block-end: 0;
+}
+
+.form-fieldset > legend.form-label {
+  padding: 0;
+  margin-block-end: var(--space-1);
+}
+
 .form-field-head {
   display: flex;
   flex-direction: column;
@@ -1291,7 +1307,14 @@ dialog.modal-dialog::backdrop {
   white-space: nowrap;
 }
 
+.repair-issue-cell {
+  max-width: 320px;
+}
+
 @container (width < 600px) {
+  .data-table--stack .repair-issue-cell {
+    max-width: none;
+  }
   .data-table--stack,
   .data-table--stack thead,
   .data-table--stack tbody,
@@ -1534,24 +1557,6 @@ dialog.modal-dialog::backdrop {
 .password-rule-item--met {
   color: var(--color-stamp-green);
   font-weight: 600;
-}
-
-/* Prototype dev reset link preview box */
-.dev-preview-box {
-  padding: var(--space-3);
-  border: 1px solid var(--color-brass);
-  border-inline-start-width: 3px;
-  border-radius: var(--radius-sheet);
-  background-color: var(--surface-brass-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.dev-preview-title {
-  font-weight: 600;
-  font-size: var(--text-xs);
-  color: var(--color-ink);
 }
 
 /* Account two-column responsive layout */
@@ -1814,69 +1819,9 @@ dialog.modal-dialog::backdrop {
   background-color: var(--surface-mint-subtle);
 }
 
-/* Mobile compact tenant card layout (< 600px container) */
-.tenant-mobile-list {
-  display: none;
-}
-
 @media (max-width: 767px) {
   .view-toggle-btn {
     min-height: var(--tap-target-min);
-  }
-
-  .tenant-desktop-table {
-    display: none;
-  }
-
-  .tenant-mobile-list {
-    display: flex;
-    flex-direction: column;
-    border: 1px solid var(--color-ruled-line);
-    border-radius: var(--radius-sheet);
-    background-color: var(--color-paper);
-  }
-
-  .tenant-mobile-card {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-2);
-    padding: var(--space-3);
-    border-block-end: 1px solid var(--color-ruled-line);
-  }
-
-  .tenant-mobile-card:last-child {
-    border-block-end: none;
-  }
-
-  .tenant-mobile-header {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-2);
-  }
-
-  .tenant-mobile-identity {
-    min-width: 0;
-  }
-
-  .tenant-mobile-name {
-    font-weight: 600;
-    color: var(--color-ink);
-    line-height: 1.25;
-  }
-
-  .tenant-mobile-contact {
-    font-size: var(--text-xs);
-    color: var(--color-muted-ink);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .tenant-mobile-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding-block-start: var(--space-1);
-    border-block-start: 1px solid var(--color-ruled-line);
   }
 }
 
@@ -2409,4 +2354,106 @@ dialog.modal-dialog::backdrop {
   grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
   gap: var(--space-4);
   align-items: start;
+}
+
+/* Reusable ledger layout utilities */
+.stack-xs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.stack-sm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.stack-md {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.stack-lg {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.row-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.row-between {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.callout-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  margin-block-end: var(--space-3);
+  border: 1px solid var(--color-ruled-line);
+  border-radius: var(--radius-sheet);
+  background-color: var(--surface-mint-subtle);
+}
+
+.mb-3 {
+  margin-block-end: var(--space-3);
+}
+
+.mt-3 {
+  margin-block-start: var(--space-3);
+}
+
+.mt-4 {
+  margin-block-start: var(--space-4);
+}
+
+/* Shared payment method & reference verification styles (used by RecordPaymentModal & money pages) */
+.payment-method-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1.55fr);
+  gap: var(--space-2);
+}
+
+.payment-method-grid .btn {
+  min-height: var(--tap-target-min);
+  padding-inline: 8px;
+  white-space: nowrap;
+}
+
+.ref-check-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-block-start: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.ref-check-status--checking {
+  color: var(--color-muted-ink);
+}
+
+.ref-check-status--valid {
+  color: var(--color-stamp-green);
+}
+
+@media (max-width: 768px) {
+  .money-touch-target {
+    min-height: var(--tap-target-min) !important;
+    padding-inline: 10px;
+  }
 }

@@ -1,7 +1,9 @@
 package com.rizwill.rizwill_apartelle.Common;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 public final class CsvUtils {
 
@@ -12,18 +14,16 @@ public final class CsvUtils {
 
 	/**
 	 * Escapes a CSV cell value and neutralizes spreadsheet formula injection
-	 * by prefixing leading =, +, -, @, \t, or \r characters with a single quote (').
+	 * by prefixing leading =, +, -, @, |, \t, \r, or \n (including after leading whitespace)
+	 * with a single quote (').
 	 */
 	public static String escapeCell(Object rawValue) {
 		if (rawValue == null) {
 			return "";
 		}
 		String str = String.valueOf(rawValue);
-		if (!str.isEmpty()) {
-			char first = str.charAt(0);
-			if (first == '=' || first == '+' || first == '-' || first == '@' || first == '\t' || first == '\r') {
-				str = "'" + str;
-			}
+		if (needsFormulaNeutralization(str)) {
+			str = "'" + str;
 		}
 		boolean needsQuotes = str.indexOf(',') >= 0
 				|| str.indexOf('"') >= 0
@@ -33,6 +33,26 @@ public final class CsvUtils {
 			return "\"" + str.replace("\"", "\"\"") + "\"";
 		}
 		return str;
+	}
+
+	private static boolean needsFormulaNeutralization(String str) {
+		if (str.isEmpty()) {
+			return false;
+		}
+		char first = str.charAt(0);
+		if (first == '\t' || first == '\r' || first == '\n' || first == '|') {
+			return true;
+		}
+		for (int i = 0; i < str.length(); i++) {
+			char c = str.charAt(i);
+			if (c == '\t' || c == '\r' || c == '\n') {
+				return true;
+			}
+			if (!Character.isWhitespace(c)) {
+				return c == '=' || c == '+' || c == '-' || c == '@' || c == '|';
+			}
+		}
+		return false;
 	}
 
 	public static String row(Object... values) {
@@ -53,5 +73,14 @@ public final class CsvUtils {
 			sb.append(line);
 		}
 		return sb.toString().getBytes(StandardCharsets.UTF_8);
+	}
+
+	public static <T> byte[] writeCsv(Object[] header, Iterable<T> items, Function<T, Object[]> rowMapper) {
+		List<String> lines = new ArrayList<>();
+		lines.add(row(header));
+		for (T item : items) {
+			lines.add(row(rowMapper.apply(item)));
+		}
+		return buildCsvBytes(lines);
 	}
 }
