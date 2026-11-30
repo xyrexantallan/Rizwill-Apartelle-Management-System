@@ -50,7 +50,6 @@ import com.rizwill.rizwill_apartelle.Repository.VisitorLogRepository;
 public class VisitorService {
 
 	private static final int MAX_SUGGESTIONS = 10;
-	public static final int MAX_COMPANION_COUNT = 20;
 	private static final long FUTURE_TIMEOUT_GRACE_MINUTES = 2L;
 
 	private final VisitorLogRepository visitorLogRepository;
@@ -88,7 +87,7 @@ public class VisitorService {
 		List<VisitorLog> matches = visitorLogRepository.findMatchingForSuggestions(rawPattern, normPattern, phonePattern);
 		Map<String, VisitorLog> distinct = new LinkedHashMap<>();
 		for (VisitorLog log : matches) {
-			String key = log.getNormalizedName() + "|" + log.getContactNumber();
+			String key = log.getNormalizedName() + "|" + (log.getContactNumber() != null ? log.getContactNumber() : "");
 			distinct.putIfAbsent(key, log);
 			if (distinct.size() >= MAX_SUGGESTIONS) {
 				break;
@@ -97,8 +96,10 @@ public class VisitorService {
 
 		List<VisitorSuggestionDto> result = new ArrayList<>(distinct.size());
 		for (VisitorLog latest : distinct.values()) {
-			String phoneForCount = PhoneNormalizer.isValidPhMobile(latest.getContactNumber())
-					? latest.getContactNumber()
+			String latestPhone = latest.getContactNumber();
+			boolean hasLatestPhone = latestPhone != null && !latestPhone.isBlank();
+			String phoneForCount = (hasLatestPhone && PhoneNormalizer.isValidPhMobile(latestPhone))
+					? latestPhone
 					: null;
 			long deniedCount = visitorLogRepository.countByStatusAndNormalizedNameOrContactNumber(
 					VisitorEntryStatus.DENIED,
@@ -107,8 +108,8 @@ public class VisitorService {
 			);
 			result.add(new VisitorSuggestionDto(
 					latest.getVisitorName(),
-					latest.getContactNumber(),
-					PhoneNormalizer.maskPhone(latest.getContactNumber()),
+					latestPhone,
+					hasLatestPhone ? PhoneNormalizer.maskPhone(latestPhone) : null,
 					latest.getTimeIn(),
 					deniedCount
 			));
@@ -240,14 +241,24 @@ public class VisitorService {
 			);
 		}
 
-		// Step 2: Standardize and validate name, purpose, companions & phone
+		// Step 1b: Require physical ID visual verification (without storing ID numbers)
+		if (!request.idVerified()) {
+			throw BusinessRuleException.unprocessable(
+					"ID_VERIFICATION_REQUIRED",
+					"Confirm that you visually checked a valid physical ID matching the visitor's name before recording entry."
+			);
+		}
+
+		// Step 2: Standardize and validate name, purpose & optional phone
 		String rawName = validateVisitorName(request.visitorName());
 		String normName = NameNormalizer.normalize(rawName);
-		String validPurpose = validatePurpose(request.purpose());
-		int companions = validateCompanionCount(request.companionCount());
-		String rawPhone = request.contactNumber().trim();
-		String normPhone = PhoneNormalizer.normalize(rawPhone);
-		String storedPhone = truncate(normPhone != null && !normPhone.isBlank() ? normPhone : rawPhone, 50);
+		validatePurpose(request.purpose());
+		String rawPhone = request.contactNumber() == null ? "" : request.contactNumber().trim();
+		boolean hasPhone = !rawPhone.isEmpty();
+		String normPhone = hasPhone ? PhoneNormalizer.normalize(rawPhone) : null;
+		String storedPhone = hasPhone
+				? truncate(normPhone != null && !normPhone.isBlank() ? normPhone : rawPhone, 50)
+				: null;
 
 		LocalDateTime nowPh = LocalDateTime.now(clock).truncatedTo(ChronoUnit.SECONDS);
 		User actor = SecurityUtils.currentUser();
@@ -255,8 +266,8 @@ public class VisitorService {
 		// Step 3: Sync expired blocklist entries
 		List<BlocklistEntry> activeBlocklist = blocklistService.getActiveEntriesSynced();
 
-		// Step 4: Exact phone match on active blocklist (for valid PH mobile format) takes precedence over fake-phone heuristics
-		boolean validPhMobile = PhoneNormalizer.isValidPhMobile(rawPhone);
+		// Step 4: Exact phone match on active blocklist (when optional valid PH mobile is given) takes precedence over fake-phone heuristics
+		boolean validPhMobile = hasPhone && PhoneNormalizer.isValidPhMobile(rawPhone);
 		if (validPhMobile) {
 			BlocklistEntry exactPhoneMatch = activeBlocklist.stream()
 					.filter(e -> e.getContactNumber() != null && e.getContactNumber().equals(normPhone))
@@ -281,8 +292,8 @@ public class VisitorService {
 			}
 		}
 
-		// Step 5: Invalid or obviously fake phone -> SAVE as DENIED
-		if (!validPhMobile || PhoneNormalizer.isObviouslyFake(rawPhone)) {
+		// Step 5: Invalid or obviously fake phone (when optional phone is entered) -> SAVE as DENIED
+		if (hasPhone && (!validPhMobile || PhoneNormalizer.isObviouslyFake(rawPhone))) {
 			String reason = "Phone number is invalid or fake. Entry denied.";
 			VisitorLog deniedLog = buildBaseLog(rawName, normName, storedPhone, request, tenant, nowPh, actor);
 			deniedLog.setStatus(VisitorEntryStatus.DENIED);
@@ -298,7 +309,7 @@ public class VisitorService {
 			);
 		}
 
-		// Step 6: Exact normalized full-name match on active blocklist (even if phone differs) -> SAVE as DENIED
+		// Step 6: Exact normalized full-name match on active blocklist (even if phone differs or is omitted) -> SAVE as DENIED
 		BlocklistEntry exactNameMatch = activeBlocklist.stream()
 				.filter(e -> e.getNormalizedName().equals(normName))
 				.findFirst()
@@ -321,11 +332,17 @@ public class VisitorService {
 			);
 		}
 
-		// Step 7: Open visit duplicate phone -> 409 CONFLICT, do NOT save
-		if (visitorLogRepository.existsByContactNumberAndStatusAndTimeOutIsNull(normPhone, VisitorEntryStatus.ALLOWED)) {
+		// Step 7: Open visit duplicate phone (when provided) or normalized name -> 409 CONFLICT, do NOT save
+		if (hasPhone && visitorLogRepository.existsByContactNumberAndStatusAndTimeOutIsNull(normPhone, VisitorEntryStatus.ALLOWED)) {
 			throw BusinessRuleException.conflict(
 					"OPEN_VISIT_EXISTS",
 					"This contact number already has an open visit. Record time out first."
+			);
+		}
+		if (visitorLogRepository.existsByNormalizedNameAndStatusAndTimeOutIsNull(normName, VisitorEntryStatus.ALLOWED)) {
+			throw BusinessRuleException.conflict(
+					"OPEN_VISIT_EXISTS",
+					"This visitor already has an open visit. Record time out first."
 			);
 		}
 
@@ -339,7 +356,7 @@ public class VisitorService {
 				break;
 			}
 		}
-		if (nearMatchEntry == null) {
+		if (nearMatchEntry == null && hasPhone && normPhone != null) {
 			for (BlocklistEntry entry : activeBlocklist) {
 				if (entry.getContactNumber() != null && PhoneNormalizer.hammingDistance(normPhone, entry.getContactNumber()) == 1) {
 					nearMatchEntry = entry;
@@ -480,20 +497,30 @@ public class VisitorService {
 			);
 		}
 
-		// Standardize new name, purpose, companions & phone
+		// Standardize new name, purpose, ID verification & optional phone
+		if (log.getStatus() == VisitorEntryStatus.ALLOWED && Boolean.FALSE.equals(request.idVerified())) {
+			throw BusinessRuleException.unprocessable(
+					"ID_VERIFICATION_REQUIRED",
+					"Physical ID verification cannot be unchecked for an allowed visitor."
+			);
+		}
+		boolean effectiveIdVerified = request.idVerified() != null ? request.idVerified() : log.isIdVerified();
+
 		String newVisitorName = validateVisitorName(request.visitorName());
 		String newNormName = NameNormalizer.normalize(newVisitorName);
 		String validPurpose = validatePurpose(request.purpose());
-		int companions = validateCompanionCount(request.companionCount());
 
-		String rawNewPhone = request.contactNumber().trim();
+		String rawNewPhone = request.contactNumber() == null ? "" : request.contactNumber().trim();
 		String oldContactNumber = log.getContactNumber();
 		String newContactNumber;
 
 		boolean sameRawPhoneOnDenied = log.getStatus() == VisitorEntryStatus.DENIED
-				&& rawNewPhone.equals(oldContactNumber);
+				&& !rawNewPhone.isEmpty()
+				&& Objects.equals(rawNewPhone, oldContactNumber);
 
-		if (sameRawPhoneOnDenied) {
+		if (rawNewPhone.isEmpty()) {
+			newContactNumber = null;
+		} else if (sameRawPhoneOnDenied) {
 			newContactNumber = oldContactNumber;
 		} else {
 			newContactNumber = PhoneNormalizer.normalizeAndValidate(rawNewPhone, "Contact number");
@@ -501,8 +528,9 @@ public class VisitorService {
 
 		// Sync active blocklist and check exact phone / exact name match on edit
 		List<BlocklistEntry> activeBlocklist = blocklistService.getActiveEntriesSynced();
-		boolean checkPhoneBlocklist = log.getStatus() == VisitorEntryStatus.ALLOWED
-				|| !Objects.equals(newContactNumber, oldContactNumber);
+		boolean checkPhoneBlocklist = newContactNumber != null
+				&& (log.getStatus() == VisitorEntryStatus.ALLOWED
+						|| !Objects.equals(newContactNumber, oldContactNumber));
 		boolean checkNameBlocklist = log.getStatus() == VisitorEntryStatus.ALLOWED
 				|| !Objects.equals(newNormName, log.getNormalizedName());
 
@@ -527,13 +555,20 @@ public class VisitorService {
 			}
 		}
 
-		// Prevent creating duplicate open visit on another active visit when phone changes or timeOut cleared
+		// Prevent creating duplicate open visit on another active visit when phone/name changes or timeOut cleared
 		if (log.getStatus() == VisitorEntryStatus.ALLOWED && request.timeOut() == null) {
-			if (visitorLogRepository.existsByContactNumberAndStatusAndTimeOutIsNullAndIdNot(
+			if (newContactNumber != null && visitorLogRepository.existsByContactNumberAndStatusAndTimeOutIsNullAndIdNot(
 					newContactNumber, VisitorEntryStatus.ALLOWED, log.getId())) {
 				throw BusinessRuleException.conflict(
 						"OPEN_VISIT_EXISTS",
 						"This contact number already has an open visit. Record time out first."
+				);
+			}
+			if (visitorLogRepository.existsByNormalizedNameAndStatusAndTimeOutIsNullAndIdNot(
+					newNormName, VisitorEntryStatus.ALLOWED, log.getId())) {
+				throw BusinessRuleException.conflict(
+						"OPEN_VISIT_EXISTS",
+						"This visitor already has an open visit. Record time out first."
 				);
 			}
 		}
@@ -551,7 +586,7 @@ public class VisitorService {
 		log.setNormalizedName(newNormName);
 		log.setContactNumber(newContactNumber);
 		log.setPurpose(validPurpose);
-		log.setCompanionCount(companions);
+		log.setIdVerified(effectiveIdVerified);
 		log.setHostConfirmed(request.hostConfirmed());
 		log.setTimeOut(request.timeOut());
 		if (tenantChanged) {
@@ -624,7 +659,7 @@ public class VisitorService {
 		Room room = tenant.getRoom();
 		log.setRoomNumberSnapshot(room != null ? room.getRoomNumber() : null);
 		log.setRoomStatusSnapshot(room != null ? room.getStatus() : null);
-		log.setCompanionCount(validateCompanionCount(request.companionCount()));
+		log.setIdVerified(request.idVerified());
 		log.setHostConfirmed(request.hostConfirmed());
 		log.setTimeIn(timeIn);
 		log.setTimeOut(null);
@@ -656,17 +691,6 @@ public class VisitorService {
 		return trimmed;
 	}
 
-	private int validateCompanionCount(Integer companionCount) {
-		int value = companionCount != null ? companionCount : 0;
-		if (value < 0 || value > MAX_COMPANION_COUNT) {
-			throw BusinessRuleException.unprocessable(
-					"INVALID_COMPANION_COUNT",
-					"Companion count must be between 0 and " + MAX_COMPANION_COUNT + "."
-			);
-		}
-		return value;
-	}
-
 	private void validateTimeOut(LocalDateTime timeOut, LocalDateTime timeIn, LocalDateTime nowPh) {
 		if (timeOut.isBefore(timeIn)) {
 			throw BusinessRuleException.unprocessable(
@@ -686,17 +710,20 @@ public class VisitorService {
 		BlocklistEntry matched = log.getMatchedBlocklistEntry();
 		Long elapsedMinutes = computeElapsedMinutes(log, nowPh);
 		boolean flaggedPreviousDay = isFlaggedPreviousDay(log, todayPh);
+		String maskedPhone = (log.getContactNumber() != null && !log.getContactNumber().isBlank())
+				? PhoneNormalizer.maskPhone(log.getContactNumber())
+				: null;
 
 		return new VisitorListDto(
 				log.getId(),
 				log.getVisitorName(),
-				PhoneNormalizer.maskPhone(log.getContactNumber()),
+				maskedPhone,
 				log.getPurpose(),
 				log.getTenant() != null ? log.getTenant().getId() : null,
 				log.getTenant() != null ? log.getTenant().getFullName() : null,
 				log.getRoomNumberSnapshot(),
 				log.getRoomStatusSnapshot(),
-				log.getCompanionCount(),
+				log.isIdVerified(),
 				log.isHostConfirmed(),
 				log.getTimeIn(),
 				log.getTimeOut(),
@@ -722,20 +749,23 @@ public class VisitorService {
 		BlocklistEntry matched = log.getMatchedBlocklistEntry();
 		Long elapsedMinutes = computeElapsedMinutes(log, nowPh);
 		boolean flaggedPreviousDay = isFlaggedPreviousDay(log, todayPh);
+		String maskedPhone = (log.getContactNumber() != null && !log.getContactNumber().isBlank())
+				? PhoneNormalizer.maskPhone(log.getContactNumber())
+				: null;
 
 		return new VisitorDetailDto(
 				log.getId(),
 				log.getVisitorName(),
 				log.getNormalizedName(),
 				log.getContactNumber(),
-				PhoneNormalizer.maskPhone(log.getContactNumber()),
+				maskedPhone,
 				log.getPurpose(),
 				log.getTenant() != null ? log.getTenant().getId() : null,
 				log.getTenant() != null ? log.getTenant().getFullName() : null,
 				log.getTenant() != null ? log.getTenant().getStatus() : null,
 				log.getRoomNumberSnapshot(),
 				log.getRoomStatusSnapshot(),
-				log.getCompanionCount(),
+				log.isIdVerified(),
 				log.isHostConfirmed(),
 				log.getTimeIn(),
 				log.getTimeOut(),
@@ -778,7 +808,7 @@ public class VisitorService {
 		map.put("tenantId", log.getTenant() != null ? log.getTenant().getId() : null);
 		map.put("tenantName", log.getTenant() != null ? log.getTenant().getFullName() : null);
 		map.put("purpose", log.getPurpose());
-		map.put("companionCount", log.getCompanionCount());
+		map.put("idVerified", log.isIdVerified());
 		map.put("hostConfirmed", log.isHostConfirmed());
 		map.put("timeIn", log.getTimeIn() != null ? log.getTimeIn().toString() : null);
 		map.put("timeOut", log.getTimeOut() != null ? log.getTimeOut().toString() : null);

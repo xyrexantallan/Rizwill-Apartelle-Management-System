@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, Clock, Eye, LogOut, Pencil, RotateCcw, Search, ShieldAlert, Trash2, UserCheck, UserPlus, } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Clock, Eye, LogOut, Pencil, RotateCcw, Search, ShieldAlert, Trash2, UserCheck, UserPlus, } from 'lucide-react';
 import { apiDelete, apiGet, apiPost, apiPut, ApiError, buildQueryString } from '../api/client';
 import { AlertBanner, AppShell, ConfirmDialog, EmptyState, FormField, KeyTag, LoadingState, ModalDialog, Pagination, ResponsiveTable, RubberStamp, StatusChip, } from '../components';
 import { useAuth } from '../context/useAuth';
@@ -27,7 +27,7 @@ const DEFAULT_CHECKIN = {
     contactNumber: '',
     purpose: '',
     tenantId: '',
-    companionCount: '0',
+    idVerified: false,
     hostConfirmed: false,
 };
 function toDatetimeLocalValue(iso) {
@@ -107,19 +107,19 @@ export function VisitorLogPage() {
     const vPhoneId = useId();
     const vPurposeId = useId();
     const vTenantId = useId();
-    const vCompId = useId();
+    const vIdVerifiedId = useId();
     const vHostId = useId();
     const eNameId = useId();
     const ePhoneId = useId();
     const ePurposeId = useId();
     const eTenantId = useId();
-    const eCompId = useId();
+    const eIdVerifiedId = useId();
     const eTimeOutId = useId();
     const eHostId = useId();
     const vNameRef = useRef(null);
-    const vPhoneRef = useRef(null);
     const vPurposeRef = useRef(null);
     const vTenantRef = useRef(null);
+    const vIdVerifiedRef = useRef(null);
     // Handle ?new=1 and ?denied=1 quick links
     useEffect(() => {
         if (searchParams.get('new') === '1' || searchParams.get('denied') === '1') {
@@ -229,7 +229,7 @@ export function VisitorLogPage() {
         setCheckIn((prev) => ({
             ...prev,
             visitorName: item.visitorName,
-            contactNumber: item.contactNumber,
+            contactNumber: item.contactNumber ?? '',
         }));
         setSelectedPriorDenials(item.previouslyDeniedCount);
         setShowSuggestions(false);
@@ -246,8 +246,6 @@ export function VisitorLogPage() {
         if (!nameRes.valid) {
             errors.visitorName = nameRes.error;
         }
-        if (!checkIn.contactNumber.trim())
-            errors.contactNumber = 'Contact number is required.';
         const trimmedPurpose = checkIn.purpose.trim();
         if (!trimmedPurpose) {
             errors.purpose = 'Purpose of visit is required.';
@@ -257,36 +255,36 @@ export function VisitorLogPage() {
         }
         if (!checkIn.tenantId)
             errors.tenantId = 'Select the tenant being visited.';
-        const comp = Number(checkIn.companionCount || '0');
-        if (!Number.isInteger(comp) || comp < 0 || comp > 20) {
-            errors.companionCount = 'Companions must be a whole number from 0 to 20.';
+        if (!checkIn.idVerified) {
+            errors.idVerified = 'Confirm that you visually checked a valid physical ID matching the visitor name.';
         }
         setCheckInErrors(errors);
         if (errors.visitorName) {
             vNameRef.current?.focus();
             return;
         }
-        if (errors.contactNumber) {
-            vPhoneRef.current?.focus();
+        if (errors.tenantId) {
+            vTenantRef.current?.focus();
             return;
         }
         if (errors.purpose) {
             vPurposeRef.current?.focus();
             return;
         }
-        if (errors.tenantId) {
-            vTenantRef.current?.focus();
+        if (errors.idVerified) {
+            vIdVerifiedRef.current?.focus();
             return;
         }
         setSubmittingCheckIn(true);
         setCheckInErrors({});
         try {
+            const trimmedPhone = checkIn.contactNumber.trim();
             const response = await apiPost('/visitors/check-in', {
                 visitorName: checkIn.visitorName.trim(),
-                contactNumber: checkIn.contactNumber.trim(),
-                purpose: checkIn.purpose.trim(),
+                contactNumber: trimmedPhone || null,
+                purpose: trimmedPurpose,
                 tenantId: Number(checkIn.tenantId),
-                companionCount: comp,
+                idVerified: checkIn.idVerified,
                 hostConfirmed: checkIn.hostConfirmed,
                 proceedDespiteWarning,
             });
@@ -377,10 +375,10 @@ export function VisitorLogPage() {
             return;
         setEditForm({
             visitorName: detailVisitor.visitorName,
-            contactNumber: detailVisitor.contactNumber,
+            contactNumber: detailVisitor.contactNumber ?? '',
             purpose: detailVisitor.purpose,
             tenantId: String(detailVisitor.tenantId),
-            companionCount: String(detailVisitor.companionCount ?? 0),
+            idVerified: Boolean(detailVisitor.idVerified),
             hostConfirmed: detailVisitor.hostConfirmed,
             timeOut: toDatetimeLocalValue(detailVisitor.timeOut),
         });
@@ -405,9 +403,8 @@ export function VisitorLogPage() {
             setEditError('Purpose of visit must contain valid text (at least 2 characters).');
             return;
         }
-        const comp = Number(editForm.companionCount || '0');
-        if (!Number.isInteger(comp) || comp < 0 || comp > 20) {
-            setEditError('Companions must be a whole number from 0 to 20.');
+        if (detailVisitor.status === 'ALLOWED' && !editForm.idVerified) {
+            setEditError('Physical ID verification is required for allowed visitors.');
             return;
         }
         const normalizedTimeOut = normalizeDatetimeLocalForApi(editForm.timeOut);
@@ -425,12 +422,13 @@ export function VisitorLogPage() {
         setSavingEdit(true);
         setEditError(null);
         try {
+            const trimmedEditPhone = editForm.contactNumber.trim();
             const updated = await apiPut(`/visitors/${detailVisitor.id}`, {
                 visitorName: editForm.visitorName.trim(),
-                contactNumber: editForm.contactNumber.trim(),
+                contactNumber: trimmedEditPhone || null,
                 purpose: trimmedPurpose,
                 tenantId: Number(editForm.tenantId),
-                companionCount: comp,
+                idVerified: editForm.idVerified,
                 hostConfirmed: editForm.hostConfirmed,
                 timeOut: normalizedTimeOut,
             });
@@ -627,12 +625,11 @@ export function VisitorLogPage() {
                         <strong>{v.visitorName}</strong>
                         <div className="text-sm text-muted">
                           {v.purpose}
-                          {v.companionCount > 0 ? ` · +${v.companionCount}` : ''}
                         </div>
                       </div>
                     </th>
                     <td data-label="Phone" className="col-phone">
-                      {v.contactNumber}
+                      {v.contactNumber || '—'}
                     </td>
                     <td data-label="Visiting">
                       <div>{v.tenantName}</div>
@@ -804,16 +801,16 @@ export function VisitorLogPage() {
                         setShowSuggestions(true);
                 }} onBlur={() => {
                     window.setTimeout(() => setShowSuggestions(false), 180);
-                }} placeholder="Full name (shows returning visitors)" autoComplete="off" maxLength={150} required autoFocus disabled={submittingCheckIn}/>
+                }} placeholder="Full name" autoComplete="off" maxLength={150} required autoFocus disabled={submittingCheckIn}/>
                   {showSuggestions && suggestions.length > 0 && (<ul className="autocomplete-list" role="listbox" aria-label="Returning visitors">
-                      {suggestions.map((s) => (<li key={`${s.visitorName}-${s.contactNumber}`} role="option">
+                      {suggestions.map((s) => (<li key={`${s.visitorName}-${s.contactNumber ?? ''}`} role="option">
                           <button type="button" className="autocomplete-item-btn" onMouseDown={(e) => {
                             e.preventDefault();
                             handleSelectSuggestion(s);
                         }}>
                             <strong>{s.visitorName}</strong>
                             <span className="text-sm text-muted tabular-nums">
-                              {s.maskedContactNumber} · Last visit {formatPhDate(s.lastVisitDate)}
+                              {s.maskedContactNumber ? `${s.maskedContactNumber} · ` : ''}Last visit {formatPhDate(s.lastVisitDate)}
                               {s.previouslyDeniedCount > 0
                             ? ` · Previously denied ${s.previouslyDeniedCount}x`
                             : ''}
@@ -824,13 +821,13 @@ export function VisitorLogPage() {
                 </div>)}
             </FormField>
 
-            <FormField id={vPhoneId} label="Contact number" hint="PH mobile (09XX or +639XX)" required error={checkInErrors.contactNumber}>
-              {(fieldProps) => (<input {...fieldProps} ref={vPhoneRef} type="tel" inputMode="tel" className="form-input tabular-nums" value={checkIn.contactNumber} onChange={(e) => {
+            <FormField id={vPhoneId} label="Contact number (optional)" hint="09XX or +639XX" error={checkInErrors.contactNumber}>
+              {(fieldProps) => (<input {...fieldProps} type="tel" inputMode="tel" className="form-input tabular-nums" value={checkIn.contactNumber} onChange={(e) => {
                     setCheckIn((prev) => ({ ...prev, contactNumber: e.target.value }));
                     if (checkInErrors.contactNumber) {
                         setCheckInErrors((p) => ({ ...p, contactNumber: undefined }));
                     }
-                }} placeholder="0917 123 4567" required disabled={submittingCheckIn}/>)}
+                }} placeholder="0917 123 4567" disabled={submittingCheckIn}/>)}
             </FormField>
 
             <FormField id={vTenantId} label="Tenant visited" required error={checkInErrors.tenantId}>
@@ -854,15 +851,33 @@ export function VisitorLogPage() {
                     if (checkInErrors.purpose) {
                         setCheckInErrors((p) => ({ ...p, purpose: undefined }));
                     }
-                }} placeholder="e.g. Family visit, parcel delivery, study group" maxLength={300} required disabled={submittingCheckIn}/>)}
+                }} placeholder="e.g. Family visit, delivery" maxLength={300} required disabled={submittingCheckIn}/>)}
             </FormField>
 
             <div className="visitor-checkin-extras">
-              <FormField id={vCompId} label="Companions" hint="0–20" error={checkInErrors.companionCount}>
-                {(fieldProps) => (<input {...fieldProps} type="number" inputMode="numeric" min={0} max={20} step={1} className="form-input tabular-nums" value={checkIn.companionCount} onChange={(e) => setCheckIn((prev) => ({ ...prev, companionCount: e.target.value }))} disabled={submittingCheckIn}/>)}
-              </FormField>
+              <div className="form-field">
+                <label className="checkbox-field" htmlFor={vIdVerifiedId}>
+                  <input id={vIdVerifiedId} ref={vIdVerifiedRef} type="checkbox" checked={checkIn.idVerified} aria-invalid={checkInErrors.idVerified ? 'true' : 'false'} aria-describedby={[`${vIdVerifiedId}-hint`, checkInErrors.idVerified ? `${vIdVerifiedId}-error` : null].filter(Boolean).join(' ')} onChange={(e) => {
+                    setCheckIn((prev) => ({ ...prev, idVerified: e.target.checked }));
+                    if (e.target.checked && checkInErrors.idVerified) {
+                        setCheckInErrors((p) => ({ ...p, idVerified: undefined }));
+                    }
+                }} required disabled={submittingCheckIn}/>
+                  <span>
+                    Valid physical ID visually checked{' '}
+                    <span className="form-required-mark" aria-hidden="true">*</span>
+                  </span>
+                </label>
+                <span id={`${vIdVerifiedId}-hint`} className="form-hint">
+                  Check name against physical ID — do not record ID numbers.
+                </span>
+                {checkInErrors.idVerified && (<div id={`${vIdVerifiedId}-error`} className="form-error">
+                    <AlertCircle size={15} strokeWidth={2} aria-hidden="true"/>
+                    <span>{checkInErrors.idVerified}</span>
+                  </div>)}
+              </div>
 
-              <div className="form-field" style={{ justifyContent: 'flex-end' }}>
+              <div className="form-field">
                 <label className="checkbox-field" htmlFor={vHostId}>
                   <input id={vHostId} type="checkbox" checked={checkIn.hostConfirmed} onChange={(e) => setCheckIn((prev) => ({ ...prev, hostConfirmed: e.target.checked }))} disabled={submittingCheckIn}/>
                   <span>Host confirmed visit</span>
@@ -915,8 +930,8 @@ export function VisitorLogPage() {
               {(fieldProps) => (<input {...fieldProps} type="text" className="form-input" value={editForm.visitorName} onChange={(e) => setEditForm((p) => p && { ...p, visitorName: e.target.value })} required disabled={savingEdit}/>)}
             </FormField>
 
-            <FormField id={ePhoneId} label="Contact number (full)" required>
-              {(fieldProps) => (<input {...fieldProps} type="tel" className="form-input tabular-nums" value={editForm.contactNumber} onChange={(e) => setEditForm((p) => p && { ...p, contactNumber: e.target.value })} required disabled={savingEdit}/>)}
+            <FormField id={ePhoneId} label="Contact number (optional)" hint="Optional — PH mobile (09XX or +639XX)">
+              {(fieldProps) => (<input {...fieldProps} type="tel" className="form-input tabular-nums" value={editForm.contactNumber} onChange={(e) => setEditForm((p) => p && { ...p, contactNumber: e.target.value })} disabled={savingEdit}/>)}
             </FormField>
 
             <FormField id={eTenantId} label="Tenant visited" required>
@@ -936,20 +951,21 @@ export function VisitorLogPage() {
               {(fieldProps) => (<input {...fieldProps} type="text" className="form-input" value={editForm.purpose} onChange={(e) => setEditForm((p) => p && { ...p, purpose: e.target.value })} required disabled={savingEdit}/>)}
             </FormField>
 
-            <div className="form-grid">
-              <FormField id={eCompId} label="Additional companions">
-                {(fieldProps) => (<input {...fieldProps} type="number" min={0} max={20} step={1} className="form-input tabular-nums" value={editForm.companionCount} onChange={(e) => setEditForm((p) => p && { ...p, companionCount: e.target.value })} disabled={savingEdit}/>)}
-              </FormField>
+            {detailVisitor.status === 'ALLOWED' && (<FormField id={eTimeOutId} label="Time out (optional)" hint={`Between ${formatPhDate(detailVisitor.timeIn)} and now`}>
+                {(fieldProps) => (<input {...fieldProps} type="datetime-local" min={toDatetimeLocalValue(detailVisitor.timeIn)} max={getNowPhDatetimeLocal()} className="form-input tabular-nums" value={editForm.timeOut} onChange={(e) => setEditForm((p) => p && { ...p, timeOut: e.target.value })} disabled={savingEdit}/>)}
+              </FormField>)}
 
-              {detailVisitor.status === 'ALLOWED' && (<FormField id={eTimeOutId} label="Time out (optional)" hint={`Between ${formatPhDate(detailVisitor.timeIn)} and now`}>
-                  {(fieldProps) => (<input {...fieldProps} type="datetime-local" min={toDatetimeLocalValue(detailVisitor.timeIn)} max={getNowPhDatetimeLocal()} className="form-input tabular-nums" value={editForm.timeOut} onChange={(e) => setEditForm((p) => p && { ...p, timeOut: e.target.value })} disabled={savingEdit}/>)}
-                </FormField>)}
+            <div className="visitor-checkin-extras">
+              <label className="checkbox-field" htmlFor={eIdVerifiedId}>
+                <input id={eIdVerifiedId} type="checkbox" checked={editForm.idVerified} onChange={(e) => setEditForm((p) => p && { ...p, idVerified: e.target.checked })} disabled={savingEdit || detailVisitor.status === 'ALLOWED'}/>
+                <span>Valid physical ID visually checked</span>
+              </label>
+
+              <label className="checkbox-field" htmlFor={eHostId}>
+                <input id={eHostId} type="checkbox" checked={editForm.hostConfirmed} onChange={(e) => setEditForm((p) => p && { ...p, hostConfirmed: e.target.checked })} disabled={savingEdit}/>
+                <span>Host tenant confirmed visit</span>
+              </label>
             </div>
-
-            <label className="checkbox-field" htmlFor={eHostId}>
-              <input id={eHostId} type="checkbox" checked={editForm.hostConfirmed} onChange={(e) => setEditForm((p) => p && { ...p, hostConfirmed: e.target.checked })} disabled={savingEdit}/>
-              <span>Host tenant confirmed visit</span>
-            </label>
 
             <div className="button-row button-row--end" style={{ marginBlockStart: 'var(--space-4)' }}>
               <button type="button" className="btn btn-secondary" onClick={() => setEditingDetail(false)} disabled={savingEdit}>
@@ -978,9 +994,9 @@ export function VisitorLogPage() {
 
               <div className="audit-meta-grid">
                 <div className="audit-meta-item">
-                  <span className="audit-meta-label">Contact number (unmasked)</span>
+                  <span className="audit-meta-label">Contact number</span>
                   <span className="audit-meta-value tabular-nums">
-                    {formatPhPhoneDisplay(detailVisitor.contactNumber)}
+                    {detailVisitor.contactNumber ? formatPhPhoneDisplay(detailVisitor.contactNumber) : 'Not provided'}
                   </span>
                 </div>
                 <div className="audit-meta-item">
@@ -992,9 +1008,9 @@ export function VisitorLogPage() {
                   <span className="audit-meta-value">{detailVisitor.purpose}</span>
                 </div>
                 <div className="audit-meta-item">
-                  <span className="audit-meta-label">Companions / Host</span>
+                  <span className="audit-meta-label">Verification / Host</span>
                   <span className="audit-meta-value">
-                    {detailVisitor.companionCount ?? 0} companion(s) ·{' '}
+                    {detailVisitor.idVerified ? 'ID checked' : 'ID not checked'} ·{' '}
                     {detailVisitor.hostConfirmed ? 'Host confirmed' : 'Not confirmed'}
                   </span>
                 </div>

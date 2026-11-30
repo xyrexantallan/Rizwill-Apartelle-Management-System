@@ -31,6 +31,10 @@ public interface VisitorLogRepository extends JpaRepository<VisitorLog, Long>, J
 
 	boolean existsByContactNumberAndStatusAndTimeOutIsNullAndIdNot(String contactNumber, VisitorEntryStatus status, Long id);
 
+	boolean existsByNormalizedNameAndStatusAndTimeOutIsNull(String normalizedName, VisitorEntryStatus status);
+
+	boolean existsByNormalizedNameAndStatusAndTimeOutIsNullAndIdNot(String normalizedName, VisitorEntryStatus status, Long id);
+
 	long countByStatusAndTimeInGreaterThanEqualAndTimeInLessThan(
 			VisitorEntryStatus status,
 			LocalDateTime startInclusive,
@@ -46,7 +50,7 @@ public interface VisitorLogRepository extends JpaRepository<VisitorLog, Long>, J
 			FROM VisitorLog v
 			WHERE LOWER(v.visitorName) LIKE :rawPattern
 			   OR (:normPattern IS NOT NULL AND v.normalizedName LIKE :normPattern)
-			   OR (:phonePattern IS NOT NULL AND v.contactNumber LIKE :phonePattern)
+			   OR (:phonePattern IS NOT NULL AND v.contactNumber IS NOT NULL AND v.contactNumber LIKE :phonePattern)
 			ORDER BY v.timeIn DESC, v.id DESC
 			""")
 	List<VisitorLog> findMatchingForSuggestions(

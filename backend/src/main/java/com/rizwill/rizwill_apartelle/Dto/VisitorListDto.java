@@ -17,7 +17,7 @@ public record VisitorListDto(
 		String tenantName,
 		String roomNumberSnapshot,
 		RoomStatus roomStatusSnapshot,
-		Integer companionCount,
+		boolean idVerified,
 		boolean hostConfirmed,
 		LocalDateTime timeIn,
 		LocalDateTime timeOut,

@@ -44,7 +44,7 @@ public class VisitorLog {
 	@Column(name = "normalized_name", nullable = false, length = 150)
 	private String normalizedName;
 
-	@Column(name = "contact_number", nullable = false, length = 50)
+	@Column(name = "contact_number", length = 50)
 	private String contactNumber;
 
 	@Column(nullable = false, length = 300)
@@ -61,8 +61,8 @@ public class VisitorLog {
 	@Column(name = "room_status_snapshot", length = 30)
 	private RoomStatus roomStatusSnapshot;
 
-	@Column(name = "companion_count", nullable = false)
-	private Integer companionCount = 0;
+	@Column(name = "id_verified", nullable = false)
+	private boolean idVerified = false;
 
 	@Column(name = "host_confirmed", nullable = false)
 	private boolean hostConfirmed = false;
@@ -115,9 +115,6 @@ public class VisitorLog {
 		}
 		if (this.updatedAt == null) {
 			this.updatedAt = now;
-		}
-		if (this.companionCount == null) {
-			this.companionCount = 0;
 		}
 		if (this.matchType == null) {
 			this.matchType = BlocklistMatchType.NONE;
@@ -189,12 +186,12 @@ public class VisitorLog {
 		this.roomStatusSnapshot = roomStatusSnapshot;
 	}
 
-	public Integer getCompanionCount() {
-		return companionCount;
+	public boolean isIdVerified() {
+		return idVerified;
 	}
 
-	public void setCompanionCount(Integer companionCount) {
-		this.companionCount = companionCount != null ? companionCount : 0;
+	public void setIdVerified(boolean idVerified) {
+		this.idVerified = idVerified;
 	}
 
 	public boolean isHostConfirmed() {
