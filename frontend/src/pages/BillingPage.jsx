@@ -23,7 +23,6 @@ import {
     apiPost,
     apiPut,
     buildQueryString,
-    createIdempotencyKey,
 } from '../api/client';
 import {
     AlertBanner,
@@ -35,14 +34,14 @@ import {
     LoadingState,
     ModalDialog,
     Pagination,
-    PaymentReferenceField,
     PesoAmount,
+    RecordPaymentModal,
     ResponsiveTable,
     RubberStamp,
     StatusChip,
 } from '../components';
 import { useAuth } from '../context/useAuth';
-import { formatPeso, formatPhDate, formatPhDateTime, getTodayPhIso } from '../utils/format';
+import { formatPeso, formatPhDate, formatPhDateTime } from '../utils/format';
 import {
     computeMeterAmount,
     extractApiErrorMessage,
@@ -55,13 +54,20 @@ import {
     getMaxDueDateForMonth,
     hasUtilityBreakdown,
     parseMoney,
-    parseRequiredMoney,
     safeRoomStatus,
     toMoneyInput,
-    validatePaymentReference,
 } from './billingHelpers';
+import { BulkMeterCell } from './billing/BulkMeterCell';
+import { UtilityMeterSection } from './billing/UtilityMeterSection';
 
 const PAGE_SIZE = 15;
+
+function formatRateInput(value, fallback = '0.00') {
+    if (value == null || String(value).trim() === '') return fallback;
+    const num = Number(value);
+    if (!Number.isFinite(num)) return fallback;
+    return num.toFixed(4).replace(/(\.\d{2})0+$/, '$1');
+}
 
 function defaultBillForm(defaults) {
     const month = getCurrentPhYearMonth();
@@ -278,27 +284,6 @@ function validateBillForm(form, mode, minPaidAmount = 0) {
     return errors;
 }
 
-function validateQuickPayment(form, maxBalance) {
-    const errors = {};
-    const amount = parseRequiredMoney(form.amount);
-    if (amount === null || amount <= 0) {
-        errors.amount = 'Enter a payment amount greater than ₱0.00.';
-    } else if (amount > maxBalance + 0.0001) {
-        errors.amount = `Amount cannot exceed the remaining balance of ${formatPeso(maxBalance)}.`;
-    }
-    const refCheck = validatePaymentReference(form.method, form.referenceNumber);
-    if (!refCheck.valid) {
-        errors.referenceNumber = refCheck.error;
-    }
-    const todayPh = getTodayPhIso();
-    if (!form.paymentDate) {
-        errors.paymentDate = 'Payment date is required.';
-    } else if (form.paymentDate > todayPh) {
-        errors.paymentDate = 'Payment date cannot be in the future.';
-    }
-    return errors;
-}
-
 export function BillingPage() {
     const { isLandlord } = useAuth();
     const navigate = useNavigate();
@@ -369,6 +354,7 @@ export function BillingPage() {
     const [detailData, setDetailData] = useState(null);
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailError, setDetailError] = useState(null);
+    const detailReqRef = useRef(0);
 
     // Void bill modal state
     const [voidTarget, setVoidTarget] = useState(null);
@@ -386,56 +372,10 @@ export function BillingPage() {
 
     // Quick Record Payment modal state
     const [quickPayTarget, setQuickPayTarget] = useState(null);
-    const [quickPayForm, setQuickPayForm] = useState({
-        amount: '',
-        method: 'CASH',
-        referenceNumber: '',
-        paymentDate: getTodayPhIso(),
-        notes: '',
-    });
-    const [quickPayTouched, setQuickPayTouched] = useState({});
-    const [quickPaySubmitted, setQuickPaySubmitted] = useState(false);
-    const [quickPayServerError, setQuickPayServerError] = useState(null);
-    const [quickPayFieldErrors, setQuickPayFieldErrors] = useState({});
-    const [quickPayRefVerify, setQuickPayRefVerify] = useState({
-        checking: false,
-        duplicate: false,
-    });
-    const [savingQuickPay, setSavingQuickPay] = useState(false);
-    const savingQuickPayRef = useRef(false);
-    const quickPayIdemKeyRef = useRef(null);
+    const [quickPaySession, setQuickPaySession] = useState(0);
 
-    // Stable IDs for labels
-    const searchId = useId();
-    const filterTenantId = useId();
-    const filterStatusId = useId();
-    const filterMonthId = useId();
-    const formTenantId = useId();
-    const formMonthId = useId();
-    const formRentId = useId();
-    const formUtilitiesId = useId();
-    const formElecId = useId();
-    const formElecPrevId = useId();
-    const formElecCurrId = useId();
-    const formElecRateId = useId();
-    const formWaterId = useId();
-    const formWaterPrevId = useId();
-    const formWaterCurrId = useId();
-    const formWaterRateId = useId();
-    const formOtherId = useId();
-    const formOtherDescId = useId();
-    const formDueDateId = useId();
-    const formNotesId = useId();
-    const bulkMonthId = useId();
-    const bulkDueDateId = useId();
-    const bulkElecRateId = useId();
-    const bulkWaterRateId = useId();
-    const voidReasonId = useId();
-    const voidHandlingId = useId();
-    const qpAmountId = useId();
-    const qpRefId = useId();
-    const qpDateId = useId();
-    const qpNotesId = useId();
+    // Base ID for form fields
+    const uid = useId();
 
     const triggerStampPulse = useCallback((billId) => {
         if (pulseTimerRef.current !== null) {
@@ -546,15 +486,20 @@ export function BillingPage() {
 
     // Load bill detail when detail modal opens
     const loadBillDetail = useCallback(async (id) => {
+        const reqId = ++detailReqRef.current;
         setDetailLoading(true);
         setDetailError(null);
         try {
             const detail = await apiGet(`/bills/${id}`);
+            if (detailReqRef.current !== reqId) return;
             setDetailData(detail);
         } catch (err) {
+            if (detailReqRef.current !== reqId) return;
             setDetailError(extractApiErrorMessage(err, 'Unable to load bill details.'));
         } finally {
-            setDetailLoading(false);
+            if (detailReqRef.current === reqId) {
+                setDetailLoading(false);
+            }
         }
     }, []);
 
@@ -565,9 +510,11 @@ export function BillingPage() {
     };
 
     const closeBillDetail = () => {
+        detailReqRef.current += 1;
         setDetailBillId(null);
         setDetailData(null);
         setDetailError(null);
+        setDetailLoading(false);
     };
 
     // Search form submit
@@ -659,12 +606,18 @@ export function BillingPage() {
             useElectricityMeter: hasElecMeter,
             electricityPrevReading: hasElecMeter ? String(bill.electricityPrevReading) : '',
             electricityCurrReading: hasElecMeter ? String(bill.electricityCurrReading) : '',
-            electricityRate: hasElecMeter ? String(bill.electricityRate) : '',
+            electricityRate:
+                bill.electricityRate != null
+                    ? formatRateInput(bill.electricityRate, billingDefaults.electricityRate)
+                    : formatRateInput(billingDefaults.electricityRate, '12.50'),
             waterAmount: hasBreakdown ? toMoneyInput(bill.waterAmount) : '0.00',
             useWaterMeter: hasWaterMeter,
             waterPrevReading: hasWaterMeter ? String(bill.waterPrevReading) : '',
             waterCurrReading: hasWaterMeter ? String(bill.waterCurrReading) : '',
-            waterRate: hasWaterMeter ? String(bill.waterRate) : '',
+            waterRate:
+                bill.waterRate != null
+                    ? formatRateInput(bill.waterRate, billingDefaults.waterRate)
+                    : formatRateInput(billingDefaults.waterRate, '50.00'),
             otherChargesAmount: toMoneyInput(bill.otherChargesAmount),
             otherChargesDescription: bill.otherChargesDescription ?? '',
             dueDate: bill.dueDate,
@@ -1185,84 +1138,26 @@ export function BillingPage() {
 
     // Quick Record Payment modal handlers
     const openQuickPayModal = (bill) => {
-        quickPayIdemKeyRef.current = createIdempotencyKey();
         setQuickPayTarget(bill);
-        setQuickPayForm({
-            amount: toMoneyInput(bill.balanceAmount),
-            method: 'CASH',
-            referenceNumber: '',
-            paymentDate: getTodayPhIso(),
-            notes: '',
-        });
-        setQuickPayTouched({});
-        setQuickPaySubmitted(false);
-        setQuickPayServerError(null);
-        setQuickPayFieldErrors({});
-        setQuickPayRefVerify({ checking: false, duplicate: false });
+        setQuickPaySession((k) => k + 1);
     };
 
-    const closeQuickPayModal = () => {
-        if (savingQuickPay || savingQuickPayRef.current) return;
+    const handleQuickPaySuccess = (created, targetBill) => {
+        const targetId = targetBill?.id ?? quickPayTarget?.id;
         setQuickPayTarget(null);
-    };
-
-    const liveQuickPayErrors = useMemo(
-        () =>
-            quickPayTarget
-                ? validateQuickPayment(quickPayForm, Number(quickPayTarget.balanceAmount))
-                : {},
-        [quickPayForm, quickPayTarget]
-    );
-
-    const handleQuickPaySubmit = async (e) => {
-        e.preventDefault();
-        if (!quickPayTarget || savingQuickPayRef.current) return;
-        setQuickPaySubmitted(true);
-        setQuickPayServerError(null);
-        setQuickPayFieldErrors({});
-        const errs = validateQuickPayment(quickPayForm, Number(quickPayTarget.balanceAmount));
-        if (Object.keys(errs).length > 0) return;
-        if (quickPayForm.method !== 'CASH' && quickPayRefVerify.duplicate) return;
-
-        const amount = parseRequiredMoney(quickPayForm.amount);
-        const payload = {
-            billId: quickPayTarget.id,
-            amount,
-            method: quickPayForm.method,
-            referenceNumber:
-                quickPayForm.method === 'CASH' ? null : quickPayForm.referenceNumber.trim() || null,
-            paymentDate: quickPayForm.paymentDate,
-            notes: quickPayForm.notes.trim() || null,
-        };
-        const idemKey = quickPayIdemKeyRef.current || createIdempotencyKey();
-        quickPayIdemKeyRef.current = idemKey;
-
-        savingQuickPayRef.current = true;
-        setSavingQuickPay(true);
-        try {
-            const created = await apiPost('/payments', payload, {
-                headers: { 'Idempotency-Key': idemKey },
-            });
-            const targetId = quickPayTarget.id;
-            setQuickPayTarget(null);
-            setBanner({
-                variant: 'success',
-                title: 'Payment recorded',
-                message: `Receipt ${created.receiptNumber} · ${formatPeso(created.amount)} received from ${created.tenantName}.`,
-                receiptId: created.id,
-            });
+        setBanner({
+            variant: 'success',
+            title: 'Payment recorded',
+            message: `Receipt ${created.receiptNumber} · ${formatPeso(created.amount)} received from ${created.tenantName}.`,
+            receiptId: created.id,
+        });
+        if (targetId) {
             triggerStampPulse(targetId);
-            setRefreshTick((t) => t + 1);
             if (detailBillId === targetId) {
                 void loadBillDetail(targetId);
             }
-        } catch (err) {
-            setQuickPayServerError(extractApiErrorMessage(err, 'Could not record payment.'));
-            setQuickPayFieldErrors(extractFieldErrors(err));
-        } finally {
-            savingQuickPayRef.current = false;
-            setSavingQuickPay(false);
         }
+        setRefreshTick((t) => t + 1);
     };
 
     const activeTenants = useMemo(() => tenants.filter((t) => t.status === 'ACTIVE'), [tenants]);
@@ -1355,10 +1250,10 @@ export function BillingPage() {
             {/* Search & Filters */}
             <form className="filter-bar" onSubmit={handleSearchSubmit}>
                 <div className="filter-field" style={{ flex: '2 1 220px' }}>
-                    <label htmlFor={searchId}>Search</label>
-                    <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                    <label htmlFor={`${uid}-search`}>Search</label>
+                    <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
                         <input
-                            id={searchId}
+                            id={`${uid}-search`}
                             type="search"
                             className="form-input"
                             placeholder="Tenant, room, month, or notes"
@@ -1372,9 +1267,9 @@ export function BillingPage() {
                 </div>
 
                 <div className="filter-field">
-                    <label htmlFor={filterTenantId}>Tenant</label>
+                    <label htmlFor={`${uid}-filter-tenant`}>Tenant</label>
                     <select
-                        id={filterTenantId}
+                        id={`${uid}-filter-tenant`}
                         className="form-select"
                         value={tenantFilter}
                         onChange={(e) => {
@@ -1393,9 +1288,9 @@ export function BillingPage() {
                 </div>
 
                 <div className="filter-field">
-                    <label htmlFor={filterStatusId}>Status</label>
+                    <label htmlFor={`${uid}-filter-status`}>Status</label>
                     <select
-                        id={filterStatusId}
+                        id={`${uid}-filter-status`}
                         className="form-select"
                         value={statusFilter}
                         onChange={(e) => {
@@ -1412,9 +1307,9 @@ export function BillingPage() {
                 </div>
 
                 <div className="filter-field">
-                    <label htmlFor={filterMonthId}>Billing month</label>
+                    <label htmlFor={`${uid}-filter-month`}>Billing month</label>
                     <input
-                        id={filterMonthId}
+                        id={`${uid}-filter-month`}
                         type="month"
                         className="form-input"
                         value={monthFilter}
@@ -1648,7 +1543,7 @@ export function BillingPage() {
             >
                 <form onSubmit={handleBulkSubmit} noValidate>
                     {bulkSubmitError && (
-                        <div style={{ marginBlockEnd: 'var(--space-3)' }}>
+                        <div className="mb-3">
                             <AlertBanner
                                 variant="error"
                                 title="Could not generate bills"
@@ -1657,8 +1552,8 @@ export function BillingPage() {
                         </div>
                     )}
 
-                    <div className="form-grid" style={{ marginBlockEnd: 'var(--space-3)' }}>
-                        <FormField id={bulkMonthId} label="Billing month" required>
+                    <div className="form-grid mb-3">
+                        <FormField id={`${uid}-bulk-month`} label="Billing month" required>
                             {(fieldProps) => (
                                 <input
                                     {...fieldProps}
@@ -1685,7 +1580,7 @@ export function BillingPage() {
                             )}
                         </FormField>
 
-                        <FormField id={bulkDueDateId} label="Due date" required>
+                        <FormField id={`${uid}-bulk-due`} label="Due date" required>
                             {(fieldProps) => (
                                 <input
                                     {...fieldProps}
@@ -1794,11 +1689,11 @@ export function BillingPage() {
                                     {bulkUtilityMode === 'meter' && (
                                         <div className="bulk-rates-bar">
                                             <div className="bulk-rate-field">
-                                                <label htmlFor={bulkElecRateId}>
+                                                <label htmlFor={`${uid}-bulk-elec-rate`}>
                                                     Electric rate (₱/kWh)
                                                 </label>
                                                 <input
-                                                    id={bulkElecRateId}
+                                                    id={`${uid}-bulk-elec-rate`}
                                                     type="number"
                                                     inputMode="decimal"
                                                     step="0.0001"
@@ -1813,11 +1708,11 @@ export function BillingPage() {
                                                 />
                                             </div>
                                             <div className="bulk-rate-field">
-                                                <label htmlFor={bulkWaterRateId}>
+                                                <label htmlFor={`${uid}-bulk-water-rate`}>
                                                     Water rate (₱/m³)
                                                 </label>
                                                 <input
-                                                    id={bulkWaterRateId}
+                                                    id={`${uid}-bulk-water-rate`}
                                                     type="number"
                                                     inputMode="decimal"
                                                     step="0.0001"
@@ -2013,110 +1908,33 @@ export function BillingPage() {
                                                         }
                                                         className="col-num"
                                                     >
-                                                        {!item.eligible ? (
-                                                            <span className="text-muted">—</span>
-                                                        ) : bulkUtilityMode === 'fixed' ? (
-                                                            <input
-                                                                type="number"
-                                                                inputMode="decimal"
-                                                                step="0.01"
-                                                                min="0"
-                                                                className="bulk-bill-input"
-                                                                aria-label={`Electricity for ${item.tenantName}`}
-                                                                value={row.electricityAmount}
-                                                                onChange={(e) =>
-                                                                    updateBulkRow(item.tenantId, {
-                                                                        electricityAmount:
-                                                                            e.target.value,
-                                                                    })
-                                                                }
-                                                                disabled={rowDisabled}
-                                                            />
-                                                        ) : (
-                                                            <div className="bulk-meter-cell">
-                                                                <div className="bulk-meter-inputs">
-                                                                    <div className="bulk-meter-pair">
-                                                                        <span className="bulk-meter-pair-label">
-                                                                            Prev
-                                                                        </span>
-                                                                        <input
-                                                                            type="number"
-                                                                            inputMode="decimal"
-                                                                            step="0.01"
-                                                                            min="0"
-                                                                            className="bulk-bill-input bulk-meter-input"
-                                                                            placeholder="0.00"
-                                                                            aria-label={`Previous electricity reading for ${item.tenantName}`}
-                                                                            value={
-                                                                                row.electricityPrevReading
-                                                                            }
-                                                                            onChange={(e) =>
-                                                                                updateBulkRow(
-                                                                                    item.tenantId,
-                                                                                    {
-                                                                                        electricityPrevReading:
-                                                                                            e.target
-                                                                                                .value,
-                                                                                    }
-                                                                                )
-                                                                            }
-                                                                            disabled={rowDisabled}
-                                                                        />
-                                                                    </div>
-                                                                    <div className="bulk-meter-pair">
-                                                                        <span className="bulk-meter-pair-label">
-                                                                            Curr
-                                                                        </span>
-                                                                        <input
-                                                                            type="number"
-                                                                            inputMode="decimal"
-                                                                            step="0.01"
-                                                                            min="0"
-                                                                            className="bulk-bill-input bulk-meter-input"
-                                                                            placeholder="Curr"
-                                                                            aria-label={`Current electricity reading for ${item.tenantName}`}
-                                                                            value={
-                                                                                row.electricityCurrReading
-                                                                            }
-                                                                            onChange={(e) =>
-                                                                                updateBulkRow(
-                                                                                    item.tenantId,
-                                                                                    {
-                                                                                        electricityCurrReading:
-                                                                                            e.target
-                                                                                                .value,
-                                                                                    }
-                                                                                )
-                                                                            }
-                                                                            disabled={rowDisabled}
-                                                                        />
-                                                                    </div>
-                                                                </div>
-                                                                {!elCell.valid ? (
-                                                                    <span className="bulk-meter-calc bulk-meter-calc--error">
-                                                                        {elCell.error}
-                                                                    </span>
-                                                                ) : elCell.hasMeter ? (
-                                                                    <span className="bulk-meter-calc">
-                                                                        {elCell.consumption.toFixed(
-                                                                            2
-                                                                        )}{' '}
-                                                                        kWh ·{' '}
-                                                                        <strong>
-                                                                            <PesoAmount
-                                                                                amount={
-                                                                                    elCell.amount
-                                                                                }
-                                                                            />
-                                                                        </strong>
-                                                                    </span>
-                                                                ) : (
-                                                                    <span className="bulk-meter-calc">
-                                                                        ₱0.00
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        )}
+                                                        <BulkMeterCell
+                                                            eligible={item.eligible}
+                                                            mode={bulkUtilityMode}
+                                                            unit="kWh"
+                                                            tenantName={item.tenantName}
+                                                            labelPrefix="Electricity"
+                                                            fixedValue={row.electricityAmount}
+                                                            prevValue={row.electricityPrevReading}
+                                                            currValue={row.electricityCurrReading}
+                                                            cellCalc={elCell}
+                                                            disabled={rowDisabled}
+                                                            onChangeFixed={(val) =>
+                                                                updateBulkRow(item.tenantId, {
+                                                                    electricityAmount: val,
+                                                                })
+                                                            }
+                                                            onChangePrev={(val) =>
+                                                                updateBulkRow(item.tenantId, {
+                                                                    electricityPrevReading: val,
+                                                                })
+                                                            }
+                                                            onChangeCurr={(val) =>
+                                                                updateBulkRow(item.tenantId, {
+                                                                    electricityCurrReading: val,
+                                                                })
+                                                            }
+                                                        />
                                                     </td>
                                                     <td
                                                         data-label={
@@ -2126,109 +1944,33 @@ export function BillingPage() {
                                                         }
                                                         className="col-num"
                                                     >
-                                                        {!item.eligible ? (
-                                                            <span className="text-muted">—</span>
-                                                        ) : bulkUtilityMode === 'fixed' ? (
-                                                            <input
-                                                                type="number"
-                                                                inputMode="decimal"
-                                                                step="0.01"
-                                                                min="0"
-                                                                className="bulk-bill-input"
-                                                                aria-label={`Water for ${item.tenantName}`}
-                                                                value={row.waterAmount}
-                                                                onChange={(e) =>
-                                                                    updateBulkRow(item.tenantId, {
-                                                                        waterAmount: e.target.value,
-                                                                    })
-                                                                }
-                                                                disabled={rowDisabled}
-                                                            />
-                                                        ) : (
-                                                            <div className="bulk-meter-cell">
-                                                                <div className="bulk-meter-inputs">
-                                                                    <div className="bulk-meter-pair">
-                                                                        <span className="bulk-meter-pair-label">
-                                                                            Prev
-                                                                        </span>
-                                                                        <input
-                                                                            type="number"
-                                                                            inputMode="decimal"
-                                                                            step="0.01"
-                                                                            min="0"
-                                                                            className="bulk-bill-input bulk-meter-input"
-                                                                            placeholder="0.00"
-                                                                            aria-label={`Previous water reading for ${item.tenantName}`}
-                                                                            value={
-                                                                                row.waterPrevReading
-                                                                            }
-                                                                            onChange={(e) =>
-                                                                                updateBulkRow(
-                                                                                    item.tenantId,
-                                                                                    {
-                                                                                        waterPrevReading:
-                                                                                            e.target
-                                                                                                .value,
-                                                                                    }
-                                                                                )
-                                                                            }
-                                                                            disabled={rowDisabled}
-                                                                        />
-                                                                    </div>
-                                                                    <div className="bulk-meter-pair">
-                                                                        <span className="bulk-meter-pair-label">
-                                                                            Curr
-                                                                        </span>
-                                                                        <input
-                                                                            type="number"
-                                                                            inputMode="decimal"
-                                                                            step="0.01"
-                                                                            min="0"
-                                                                            className="bulk-bill-input bulk-meter-input"
-                                                                            placeholder="Curr"
-                                                                            aria-label={`Current water reading for ${item.tenantName}`}
-                                                                            value={
-                                                                                row.waterCurrReading
-                                                                            }
-                                                                            onChange={(e) =>
-                                                                                updateBulkRow(
-                                                                                    item.tenantId,
-                                                                                    {
-                                                                                        waterCurrReading:
-                                                                                            e.target
-                                                                                                .value,
-                                                                                    }
-                                                                                )
-                                                                            }
-                                                                            disabled={rowDisabled}
-                                                                        />
-                                                                    </div>
-                                                                </div>
-                                                                {!wCell.valid ? (
-                                                                    <span className="bulk-meter-calc bulk-meter-calc--error">
-                                                                        {wCell.error}
-                                                                    </span>
-                                                                ) : wCell.hasMeter ? (
-                                                                    <span className="bulk-meter-calc">
-                                                                        {wCell.consumption.toFixed(
-                                                                            2
-                                                                        )}{' '}
-                                                                        m³ ·{' '}
-                                                                        <strong>
-                                                                            <PesoAmount
-                                                                                amount={
-                                                                                    wCell.amount
-                                                                                }
-                                                                            />
-                                                                        </strong>
-                                                                    </span>
-                                                                ) : (
-                                                                    <span className="bulk-meter-calc">
-                                                                        ₱0.00
-                                                                    </span>
-                                                                )}
-                                                            </div>
-                                                        )}
+                                                        <BulkMeterCell
+                                                            eligible={item.eligible}
+                                                            mode={bulkUtilityMode}
+                                                            unit="m³"
+                                                            tenantName={item.tenantName}
+                                                            labelPrefix="Water"
+                                                            fixedValue={row.waterAmount}
+                                                            prevValue={row.waterPrevReading}
+                                                            currValue={row.waterCurrReading}
+                                                            cellCalc={wCell}
+                                                            disabled={rowDisabled}
+                                                            onChangeFixed={(val) =>
+                                                                updateBulkRow(item.tenantId, {
+                                                                    waterAmount: val,
+                                                                })
+                                                            }
+                                                            onChangePrev={(val) =>
+                                                                updateBulkRow(item.tenantId, {
+                                                                    waterPrevReading: val,
+                                                                })
+                                                            }
+                                                            onChangeCurr={(val) =>
+                                                                updateBulkRow(item.tenantId, {
+                                                                    waterCurrReading: val,
+                                                                })
+                                                            }
+                                                        />
                                                     </td>
                                                     <td data-label="Other (₱)" className="col-num">
                                                         {item.eligible ? (
@@ -2422,9 +2164,9 @@ export function BillingPage() {
                     )}
 
                     {billModalMode === 'create' && (
-                        <div className="form-grid" style={{ marginBlockEnd: 'var(--space-3)' }}>
+                        <div className="form-grid mb-3">
                             <FormField
-                                id={formTenantId}
+                                id={`${uid}-form-tenant`}
                                 label="Tenant"
                                 required
                                 error={visibleBillError('tenantId')}
@@ -2474,7 +2216,7 @@ export function BillingPage() {
                             </FormField>
 
                             <FormField
-                                id={formMonthId}
+                                id={`${uid}-form-month`}
                                 label="Billing month"
                                 required
                                 error={visibleBillError('billingMonth')}
@@ -2577,9 +2319,9 @@ export function BillingPage() {
                         </div>
                     )}
 
-                    <div className="form-grid" style={{ marginBlockEnd: 'var(--space-3)' }}>
+                    <div className="form-grid mb-3">
                         <FormField
-                            id={formRentId}
+                            id={`${uid}-form-rent`}
                             label="Rent (₱)"
                             hint={
                                 billModalMode === 'create' && rentSuggestion
@@ -2610,7 +2352,7 @@ export function BillingPage() {
                         </FormField>
 
                         <FormField
-                            id={formDueDateId}
+                            id={`${uid}-form-due`}
                             label="Due date"
                             required
                             error={visibleBillError('dueDate')}
@@ -2663,7 +2405,7 @@ export function BillingPage() {
                                 </button>
                             </div>
                             <FormField
-                                id={formUtilitiesId}
+                                id={`${uid}-form-utilities`}
                                 label="Utilities (₱)"
                                 hint="Older bill recorded without separate electricity and water lines"
                                 error={visibleBillError('utilitiesAmount')}
@@ -2694,345 +2436,92 @@ export function BillingPage() {
                         </div>
                     ) : (
                         <>
-                            {/* Electricity */}
-                            <div className="utility-group-box">
-                                <div className="utility-group-head">
-                                    <span className="utility-group-title">Electricity</span>
-                                    <label className="meter-toggle-label">
-                                        <input
-                                            type="checkbox"
-                                            checked={billForm.useElectricityMeter}
-                                            onChange={(e) => {
-                                                const checked = e.target.checked;
-                                                setBillForm((prev) => ({
-                                                    ...prev,
-                                                    useElectricityMeter: checked,
-                                                }));
-                                                setBillTouched((t) => ({
-                                                    ...t,
-                                                    electricityMeter: true,
-                                                }));
-                                            }}
-                                            disabled={savingBill}
-                                        />
-                                        <span>Use meter readings</span>
-                                    </label>
-                                </div>
+                            <UtilityMeterSection
+                                title="Electricity"
+                                unit="kWh"
+                                baseId={`${uid}-elec`}
+                                amountLabel="Electricity (₱)"
+                                amount={billForm.electricityAmount}
+                                useMeter={billForm.useElectricityMeter}
+                                prevReading={billForm.electricityPrevReading}
+                                currReading={billForm.electricityCurrReading}
+                                rate={billForm.electricityRate}
+                                meterCalc={utilitySummary.elecMeter}
+                                amountError={visibleBillError('electricityAmount')}
+                                meterError={visibleBillError('electricityMeter')}
+                                disabled={savingBill}
+                                onToggleMeter={(checked) => {
+                                    setBillForm((prev) => ({
+                                        ...prev,
+                                        useElectricityMeter: checked,
+                                    }));
+                                    setBillTouched((t) => ({ ...t, electricityMeter: true }));
+                                }}
+                                onChangeAmount={(val) => {
+                                    setBillForm((prev) => ({ ...prev, electricityAmount: val }));
+                                    setBillTouched((t) => ({ ...t, electricityAmount: true }));
+                                }}
+                                onChangePrev={(val) => {
+                                    setBillForm((prev) => ({
+                                        ...prev,
+                                        electricityPrevReading: val,
+                                    }));
+                                    setBillTouched((t) => ({ ...t, electricityMeter: true }));
+                                }}
+                                onChangeCurr={(val) => {
+                                    setBillForm((prev) => ({
+                                        ...prev,
+                                        electricityCurrReading: val,
+                                    }));
+                                    setBillTouched((t) => ({ ...t, electricityMeter: true }));
+                                }}
+                                onChangeRate={(val) => {
+                                    setBillForm((prev) => ({ ...prev, electricityRate: val }));
+                                    setBillTouched((t) => ({ ...t, electricityMeter: true }));
+                                }}
+                            />
 
-                                {!billForm.useElectricityMeter ? (
-                                    <FormField
-                                        id={formElecId}
-                                        label="Electricity (₱)"
-                                        error={visibleBillError('electricityAmount')}
-                                    >
-                                        {(fieldProps) => (
-                                            <input
-                                                {...fieldProps}
-                                                type="number"
-                                                inputMode="decimal"
-                                                step="0.01"
-                                                min="0"
-                                                className="form-input tabular-nums"
-                                                value={billForm.electricityAmount}
-                                                onChange={(e) => {
-                                                    setBillForm((prev) => ({
-                                                        ...prev,
-                                                        electricityAmount: e.target.value,
-                                                    }));
-                                                    setBillTouched((t) => ({
-                                                        ...t,
-                                                        electricityAmount: true,
-                                                    }));
-                                                }}
-                                                disabled={savingBill}
-                                            />
-                                        )}
-                                    </FormField>
-                                ) : (
-                                    <>
-                                        <div className="meter-grid">
-                                            <FormField id={formElecPrevId} label="Previous (kWh)">
-                                                {(fieldProps) => (
-                                                    <input
-                                                        {...fieldProps}
-                                                        type="number"
-                                                        inputMode="decimal"
-                                                        step="0.01"
-                                                        min="0"
-                                                        className="form-input tabular-nums"
-                                                        placeholder="0.00"
-                                                        value={billForm.electricityPrevReading}
-                                                        onChange={(e) => {
-                                                            setBillForm((prev) => ({
-                                                                ...prev,
-                                                                electricityPrevReading:
-                                                                    e.target.value,
-                                                            }));
-                                                            setBillTouched((t) => ({
-                                                                ...t,
-                                                                electricityMeter: true,
-                                                            }));
-                                                        }}
-                                                        disabled={savingBill}
-                                                    />
-                                                )}
-                                            </FormField>
-
-                                            <FormField id={formElecCurrId} label="Current (kWh)">
-                                                {(fieldProps) => (
-                                                    <input
-                                                        {...fieldProps}
-                                                        type="number"
-                                                        inputMode="decimal"
-                                                        step="0.01"
-                                                        min="0"
-                                                        className="form-input tabular-nums"
-                                                        placeholder="0.00"
-                                                        value={billForm.electricityCurrReading}
-                                                        onChange={(e) => {
-                                                            setBillForm((prev) => ({
-                                                                ...prev,
-                                                                electricityCurrReading:
-                                                                    e.target.value,
-                                                            }));
-                                                            setBillTouched((t) => ({
-                                                                ...t,
-                                                                electricityMeter: true,
-                                                            }));
-                                                        }}
-                                                        disabled={savingBill}
-                                                    />
-                                                )}
-                                            </FormField>
-
-                                            <FormField id={formElecRateId} label="Rate (₱/kWh)">
-                                                {(fieldProps) => (
-                                                    <input
-                                                        {...fieldProps}
-                                                        type="number"
-                                                        inputMode="decimal"
-                                                        step="0.01"
-                                                        min="0"
-                                                        className="form-input tabular-nums"
-                                                        placeholder="0.00"
-                                                        value={billForm.electricityRate}
-                                                        onChange={(e) => {
-                                                            setBillForm((prev) => ({
-                                                                ...prev,
-                                                                electricityRate: e.target.value,
-                                                            }));
-                                                            setBillTouched((t) => ({
-                                                                ...t,
-                                                                electricityMeter: true,
-                                                            }));
-                                                        }}
-                                                        disabled={savingBill}
-                                                    />
-                                                )}
-                                            </FormField>
-                                        </div>
-
-                                        {utilitySummary.elecMeter?.filled &&
-                                            utilitySummary.elecMeter.valid && (
-                                                <div className="meter-summary-line">
-                                                    Consumption:{' '}
-                                                    <strong>
-                                                        {utilitySummary.elecMeter.consumption.toFixed(
-                                                            2
-                                                        )}{' '}
-                                                        kWh
-                                                    </strong>{' '}
-                                                    · Computed charge:{' '}
-                                                    <strong>
-                                                        <PesoAmount
-                                                            amount={utilitySummary.elecMeter.amount}
-                                                        />
-                                                    </strong>
-                                                </div>
-                                            )}
-
-                                        {visibleBillError('electricityMeter') && (
-                                            <div className="form-error">
-                                                <AlertCircle size={15} aria-hidden="true" />
-                                                <span>{visibleBillError('electricityMeter')}</span>
-                                            </div>
-                                        )}
-                                    </>
-                                )}
-                            </div>
-
-                            {/* Water */}
-                            <div className="utility-group-box">
-                                <div className="utility-group-head">
-                                    <span className="utility-group-title">Water</span>
-                                    <label className="meter-toggle-label">
-                                        <input
-                                            type="checkbox"
-                                            checked={billForm.useWaterMeter}
-                                            onChange={(e) => {
-                                                const checked = e.target.checked;
-                                                setBillForm((prev) => ({
-                                                    ...prev,
-                                                    useWaterMeter: checked,
-                                                }));
-                                                setBillTouched((t) => ({
-                                                    ...t,
-                                                    waterMeter: true,
-                                                }));
-                                            }}
-                                            disabled={savingBill}
-                                        />
-                                        <span>Use meter readings</span>
-                                    </label>
-                                </div>
-
-                                {!billForm.useWaterMeter ? (
-                                    <FormField
-                                        id={formWaterId}
-                                        label="Water (₱)"
-                                        error={visibleBillError('waterAmount')}
-                                    >
-                                        {(fieldProps) => (
-                                            <input
-                                                {...fieldProps}
-                                                type="number"
-                                                inputMode="decimal"
-                                                step="0.01"
-                                                min="0"
-                                                className="form-input tabular-nums"
-                                                value={billForm.waterAmount}
-                                                onChange={(e) => {
-                                                    setBillForm((prev) => ({
-                                                        ...prev,
-                                                        waterAmount: e.target.value,
-                                                    }));
-                                                    setBillTouched((t) => ({
-                                                        ...t,
-                                                        waterAmount: true,
-                                                    }));
-                                                }}
-                                                disabled={savingBill}
-                                            />
-                                        )}
-                                    </FormField>
-                                ) : (
-                                    <>
-                                        <div className="meter-grid">
-                                            <FormField id={formWaterPrevId} label="Previous (m³)">
-                                                {(fieldProps) => (
-                                                    <input
-                                                        {...fieldProps}
-                                                        type="number"
-                                                        inputMode="decimal"
-                                                        step="0.01"
-                                                        min="0"
-                                                        className="form-input tabular-nums"
-                                                        placeholder="0.00"
-                                                        value={billForm.waterPrevReading}
-                                                        onChange={(e) => {
-                                                            setBillForm((prev) => ({
-                                                                ...prev,
-                                                                waterPrevReading: e.target.value,
-                                                            }));
-                                                            setBillTouched((t) => ({
-                                                                ...t,
-                                                                waterMeter: true,
-                                                            }));
-                                                        }}
-                                                        disabled={savingBill}
-                                                    />
-                                                )}
-                                            </FormField>
-
-                                            <FormField id={formWaterCurrId} label="Current (m³)">
-                                                {(fieldProps) => (
-                                                    <input
-                                                        {...fieldProps}
-                                                        type="number"
-                                                        inputMode="decimal"
-                                                        step="0.01"
-                                                        min="0"
-                                                        className="form-input tabular-nums"
-                                                        placeholder="0.00"
-                                                        value={billForm.waterCurrReading}
-                                                        onChange={(e) => {
-                                                            setBillForm((prev) => ({
-                                                                ...prev,
-                                                                waterCurrReading: e.target.value,
-                                                            }));
-                                                            setBillTouched((t) => ({
-                                                                ...t,
-                                                                waterMeter: true,
-                                                            }));
-                                                        }}
-                                                        disabled={savingBill}
-                                                    />
-                                                )}
-                                            </FormField>
-
-                                            <FormField id={formWaterRateId} label="Rate (₱/m³)">
-                                                {(fieldProps) => (
-                                                    <input
-                                                        {...fieldProps}
-                                                        type="number"
-                                                        inputMode="decimal"
-                                                        step="0.01"
-                                                        min="0"
-                                                        className="form-input tabular-nums"
-                                                        placeholder="0.00"
-                                                        value={billForm.waterRate}
-                                                        onChange={(e) => {
-                                                            setBillForm((prev) => ({
-                                                                ...prev,
-                                                                waterRate: e.target.value,
-                                                            }));
-                                                            setBillTouched((t) => ({
-                                                                ...t,
-                                                                waterMeter: true,
-                                                            }));
-                                                        }}
-                                                        disabled={savingBill}
-                                                    />
-                                                )}
-                                            </FormField>
-                                        </div>
-
-                                        {utilitySummary.waterMeter?.filled &&
-                                            utilitySummary.waterMeter.valid && (
-                                                <div className="meter-summary-line">
-                                                    Consumption:{' '}
-                                                    <strong>
-                                                        {utilitySummary.waterMeter.consumption.toFixed(
-                                                            2
-                                                        )}{' '}
-                                                        m³
-                                                    </strong>{' '}
-                                                    · Computed charge:{' '}
-                                                    <strong>
-                                                        <PesoAmount
-                                                            amount={
-                                                                utilitySummary.waterMeter.amount
-                                                            }
-                                                        />
-                                                    </strong>
-                                                </div>
-                                            )}
-
-                                        {visibleBillError('waterMeter') && (
-                                            <div className="form-error">
-                                                <AlertCircle size={15} aria-hidden="true" />
-                                                <span>{visibleBillError('waterMeter')}</span>
-                                            </div>
-                                        )}
-                                    </>
-                                )}
-                            </div>
+                            <UtilityMeterSection
+                                title="Water"
+                                unit="m³"
+                                baseId={`${uid}-water`}
+                                amountLabel="Water (₱)"
+                                amount={billForm.waterAmount}
+                                useMeter={billForm.useWaterMeter}
+                                prevReading={billForm.waterPrevReading}
+                                currReading={billForm.waterCurrReading}
+                                rate={billForm.waterRate}
+                                meterCalc={utilitySummary.waterMeter}
+                                amountError={visibleBillError('waterAmount')}
+                                meterError={visibleBillError('waterMeter')}
+                                disabled={savingBill}
+                                onToggleMeter={(checked) => {
+                                    setBillForm((prev) => ({ ...prev, useWaterMeter: checked }));
+                                    setBillTouched((t) => ({ ...t, waterMeter: true }));
+                                }}
+                                onChangeAmount={(val) => {
+                                    setBillForm((prev) => ({ ...prev, waterAmount: val }));
+                                    setBillTouched((t) => ({ ...t, waterAmount: true }));
+                                }}
+                                onChangePrev={(val) => {
+                                    setBillForm((prev) => ({ ...prev, waterPrevReading: val }));
+                                    setBillTouched((t) => ({ ...t, waterMeter: true }));
+                                }}
+                                onChangeCurr={(val) => {
+                                    setBillForm((prev) => ({ ...prev, waterCurrReading: val }));
+                                    setBillTouched((t) => ({ ...t, waterMeter: true }));
+                                }}
+                                onChangeRate={(val) => {
+                                    setBillForm((prev) => ({ ...prev, waterRate: val }));
+                                    setBillTouched((t) => ({ ...t, waterMeter: true }));
+                                }}
+                            />
                         </>
                     )}
 
-                    <div className="form-grid" style={{ marginBlockEnd: 'var(--space-3)' }}>
+                    <div className="form-grid mb-3">
                         <FormField
-                            id={formOtherId}
+                            id={`${uid}-form-other`}
                             label="Other charges (₱)"
                             hint="Optional extra fees"
                             error={visibleBillError('otherChargesAmount')}
@@ -3059,14 +2548,10 @@ export function BillingPage() {
                         </FormField>
 
                         <FormField
-                            id={formOtherDescId}
+                            id={`${uid}-form-other-desc`}
                             label="Other charges description"
                             required={otherAmountNumeric > 0}
-                            hint={
-                                otherAmountNumeric > 0
-                                    ? 'Required when > ₱0.00'
-                                    : 'Optional'
-                            }
+                            hint={otherAmountNumeric > 0 ? 'Required when > ₱0.00' : 'Optional'}
                             error={visibleBillError('otherChargesDescription')}
                         >
                             {(fieldProps) => (
@@ -3094,7 +2579,7 @@ export function BillingPage() {
                     </div>
 
                     <FormField
-                        id={formNotesId}
+                        id={`${uid}-form-notes`}
                         label="Notes"
                         hint="Optional internal note"
                         error={visibleBillError('notes')}
@@ -3590,7 +3075,7 @@ export function BillingPage() {
                         )}
 
                         <FormField
-                            id={voidReasonId}
+                            id={`${uid}-void-reason`}
                             label="Reason for voiding"
                             required
                             error={voidReasonError}
@@ -3613,10 +3098,10 @@ export function BillingPage() {
 
                         {voidNeedsHandlingNote && (
                             <FormField
-                                id={voidHandlingId}
+                                id={`${uid}-void-handling`}
                                 label="How was the already-paid amount handled?"
                                 required
-                                    hint={`Required (${formatPeso(voidTarget.paidAmount)} already paid)`}
+                                hint={`Required (${formatPeso(voidTarget.paidAmount)} already paid)`}
                                 error={voidNoteError}
                             >
                                 {(fieldProps) => (
@@ -3673,237 +3158,13 @@ export function BillingPage() {
                 loading={deleting}
             />
 
-            {/* Quick Record Payment Modal */}
-            <ModalDialog
+            <RecordPaymentModal
                 open={quickPayTarget !== null}
-                onClose={closeQuickPayModal}
-                title="Record payment"
-                description={
-                    quickPayTarget
-                        ? `${quickPayTarget.tenantName} · ${formatBillingMonth(quickPayTarget.billingMonth)}`
-                        : undefined
-                }
-                size="sm"
-                lightDismiss={!savingQuickPay}
-                busy={savingQuickPay}
-            >
-                {quickPayTarget && (
-                    <form onSubmit={handleQuickPaySubmit} noValidate>
-                        {quickPayServerError && (
-                            <div style={{ marginBlockEnd: 'var(--space-3)' }}>
-                                <AlertBanner
-                                    variant="error"
-                                    title="Payment denied"
-                                    message={quickPayServerError}
-                                />
-                            </div>
-                        )}
-
-                        <div
-                            style={{
-                                display: 'flex',
-                                flexWrap: 'wrap',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                gap: 'var(--space-2)',
-                                padding: 'var(--space-3)',
-                                marginBlockEnd: 'var(--space-3)',
-                                border: '1px solid var(--color-ruled-line)',
-                                borderRadius: 'var(--radius-sheet)',
-                                backgroundColor: 'var(--surface-mint-subtle)',
-                            }}
-                        >
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 'var(--space-2)',
-                                }}
-                            >
-                                {quickPayTarget.roomNumber && (
-                                    <KeyTag
-                                        roomNumber={quickPayTarget.roomNumber}
-                                        status={safeRoomStatus(quickPayTarget.roomStatus)}
-                                        size="sm"
-                                    />
-                                )}
-                                <StatusChip status={quickPayTarget.status} />
-                            </div>
-                            <div className="tabular-nums">
-                                <span className="text-sm text-muted">Remaining balance: </span>
-                                <strong>
-                                    <PesoAmount amount={quickPayTarget.balanceAmount} />
-                                </strong>
-                            </div>
-                        </div>
-
-                        <FormField
-                            id={qpAmountId}
-                            label="Amount received (₱)"
-                            required
-                            hint={`Up to ${formatPeso(quickPayTarget.balanceAmount)}`}
-                            error={
-                                quickPaySubmitted || quickPayTouched.amount
-                                    ? liveQuickPayErrors.amount
-                                    : undefined
-                            }
-                        >
-                            {(fieldProps) => (
-                                <input
-                                    {...fieldProps}
-                                    type="number"
-                                    inputMode="decimal"
-                                    step="0.01"
-                                    min="0.01"
-                                    max={Number(quickPayTarget.balanceAmount)}
-                                    className="form-input tabular-nums"
-                                    value={quickPayForm.amount}
-                                    onChange={(e) => {
-                                        setQuickPayForm((prev) => ({
-                                            ...prev,
-                                            amount: e.target.value,
-                                        }));
-                                        setQuickPayTouched((t) => ({ ...t, amount: true }));
-                                    }}
-                                    disabled={savingQuickPay}
-                                    required
-                                />
-                            )}
-                        </FormField>
-
-                        <div className="form-field">
-                            <span className="form-label">
-                                Payment method <span className="form-required-mark">*</span>
-                            </span>
-                            <div className="payment-method-grid">
-                                {['CASH', 'GCASH', 'BANK_TRANSFER'].map((m) => {
-                                    const selected = quickPayForm.method === m;
-                                    return (
-                                        <button
-                                            key={m}
-                                            type="button"
-                                            className={`btn ${selected ? 'btn-primary' : 'btn-secondary'}`}
-                                            aria-pressed={selected}
-                                            onClick={() =>
-                                                setQuickPayForm((prev) => ({
-                                                    ...prev,
-                                                    method: m,
-                                                    referenceNumber:
-                                                        m === 'CASH' ? '' : prev.referenceNumber,
-                                                }))
-                                            }
-                                            disabled={savingQuickPay}
-                                        >
-                                            {formatPaymentMethod(m)}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-
-                        {quickPayForm.method !== 'CASH' && (
-                            <PaymentReferenceField
-                                id={qpRefId}
-                                method={quickPayForm.method}
-                                value={quickPayForm.referenceNumber}
-                                onChange={(nextValue) => {
-                                    setQuickPayForm((prev) => ({
-                                        ...prev,
-                                        referenceNumber: nextValue,
-                                    }));
-                                    setQuickPayFieldErrors((prev) => ({
-                                        ...prev,
-                                        referenceNumber: undefined,
-                                    }));
-                                    setQuickPayServerError(null);
-                                }}
-                                onBlur={() =>
-                                    setQuickPayTouched((t) => ({
-                                        ...t,
-                                        referenceNumber: true,
-                                    }))
-                                }
-                                error={quickPayFieldErrors.referenceNumber}
-                                touched={Boolean(quickPayTouched.referenceNumber)}
-                                submitted={quickPaySubmitted}
-                                disabled={savingQuickPay}
-                                onVerificationChange={setQuickPayRefVerify}
-                            />
-                        )}
-
-                        <FormField
-                            id={qpDateId}
-                            label="Payment date"
-                            required
-                            error={
-                                quickPaySubmitted || quickPayTouched.paymentDate
-                                    ? liveQuickPayErrors.paymentDate
-                                    : undefined
-                            }
-                        >
-                            {(fieldProps) => (
-                                <input
-                                    {...fieldProps}
-                                    type="date"
-                                    max={getTodayPhIso()}
-                                    className="form-input tabular-nums"
-                                    value={quickPayForm.paymentDate}
-                                    onChange={(e) => {
-                                        setQuickPayForm((prev) => ({
-                                            ...prev,
-                                            paymentDate: e.target.value,
-                                        }));
-                                        setQuickPayTouched((t) => ({ ...t, paymentDate: true }));
-                                    }}
-                                    disabled={savingQuickPay}
-                                    required
-                                />
-                            )}
-                        </FormField>
-
-                        <FormField id={qpNotesId} label="Notes" hint="Optional">
-                            {(fieldProps) => (
-                                <input
-                                    {...fieldProps}
-                                    type="text"
-                                    className="form-input"
-                                    placeholder="Optional payment notes"
-                                    value={quickPayForm.notes}
-                                    onChange={(e) =>
-                                        setQuickPayForm((prev) => ({
-                                            ...prev,
-                                            notes: e.target.value,
-                                        }))
-                                    }
-                                    disabled={savingQuickPay}
-                                />
-                            )}
-                        </FormField>
-
-                        <div
-                            className="button-row button-row--end"
-                            style={{ marginBlockStart: 'var(--space-4)' }}
-                        >
-                            <button
-                                type="button"
-                                className="btn btn-secondary"
-                                onClick={closeQuickPayModal}
-                                disabled={savingQuickPay}
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                type="submit"
-                                className="btn btn-primary"
-                                disabled={savingQuickPay}
-                            >
-                                <CreditCard size={15} aria-hidden="true" />
-                                <span>{savingQuickPay ? 'Recording…' : 'Record payment'}</span>
-                            </button>
-                        </div>
-                    </form>
-                )}
-            </ModalDialog>
+                bill={quickPayTarget}
+                sessionKey={quickPaySession}
+                onClose={() => setQuickPayTarget(null)}
+                onSuccess={handleQuickPaySuccess}
+            />
         </AppShell>
     );
 }

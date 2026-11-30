@@ -15,10 +15,8 @@ import {
     apiDelete,
     apiDownloadCsv,
     apiGet,
-    apiPost,
     apiPut,
     buildQueryString,
-    createIdempotencyKey,
 } from '../api/client';
 import {
     AlertBanner,
@@ -30,8 +28,10 @@ import {
     LoadingState,
     ModalDialog,
     Pagination,
+    PaymentMethodToggle,
     PaymentReferenceField,
     PesoAmount,
+    RecordPaymentModal,
     ResponsiveTable,
     StatusChip,
 } from '../components';
@@ -52,44 +52,6 @@ import {
 } from './billingHelpers';
 
 const PAGE_SIZE = 15;
-
-function defaultRecordForm(billId = '', amount = '') {
-    return {
-        billId,
-        amount,
-        method: 'CASH',
-        referenceNumber: '',
-        paymentDate: getTodayPhIso(),
-        notes: '',
-    };
-}
-
-function validateRecordForm(form, selectedBill) {
-    const errors = {};
-    if (!form.billId) {
-        errors.billId = 'Select an unpaid or partial bill.';
-    }
-    const amount = parseRequiredMoney(form.amount);
-    if (amount === null || amount <= 0) {
-        errors.amount = 'Enter a payment amount greater than ₱0.00.';
-    } else if (selectedBill && amount > Number(selectedBill.balanceAmount) + 0.0001) {
-        errors.amount = `Amount cannot exceed the remaining balance of ${formatPeso(selectedBill.balanceAmount)}.`;
-    }
-    const refCheck = validatePaymentReference(form.method, form.referenceNumber);
-    if (!refCheck.valid) {
-        errors.referenceNumber = refCheck.error;
-    }
-    const todayPh = getTodayPhIso();
-    if (!form.paymentDate) {
-        errors.paymentDate = 'Payment date is required.';
-    } else if (form.paymentDate > todayPh) {
-        errors.paymentDate = 'Payment date cannot be in the future.';
-    }
-    if (form.notes.trim().length > 1000) {
-        errors.notes = 'Notes must not exceed 1000 characters.';
-    }
-    return errors;
-}
 
 function validateEditForm(form, maxAllowedAmount) {
     const errors = {};
@@ -153,18 +115,8 @@ export function PaymentsPage() {
 
     // Record payment modal state
     const [recordOpen, setRecordOpen] = useState(false);
-    const [payableBills, setPayableBills] = useState([]);
-    const [payableLoading, setPayableLoading] = useState(false);
-    const [payableError, setPayableError] = useState(null);
-    const [recordForm, setRecordForm] = useState(() => defaultRecordForm());
-    const [recordTouched, setRecordTouched] = useState({});
-    const [recordSubmitted, setRecordSubmitted] = useState(false);
-    const [recordServerError, setRecordServerError] = useState(null);
-    const [recordFieldErrors, setRecordFieldErrors] = useState({});
-    const [recordRefVerify, setRecordRefVerify] = useState({ checking: false, duplicate: false });
-    const [savingRecord, setSavingRecord] = useState(false);
-    const savingRecordRef = useRef(false);
-    const recordIdemKeyRef = useRef(null);
+    const [recordPreselectId, setRecordPreselectId] = useState(null);
+    const [recordSession, setRecordSession] = useState(0);
 
     // Edit payment modal state (Landlord only)
     const [editTarget, setEditTarget] = useState(null);
@@ -188,21 +140,8 @@ export function PaymentsPage() {
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [deleting, setDeleting] = useState(false);
 
-    // IDs
-    const searchId = useId();
-    const filterTenantId = useId();
-    const filterRefId = useId();
-    const filterMethodId = useId();
-    const recBillId = useId();
-    const recAmountId = useId();
-    const recRefId = useId();
-    const recDateId = useId();
-    const recNotesId = useId();
-    const editAmountId = useId();
-    const editRefId = useId();
-    const editDateId = useId();
-    const editNotesId = useId();
-    const editReasonId = useId();
+    // Base ID for form fields
+    const uid = useId();
 
     const triggerStampPulse = useCallback((paymentId) => {
         if (pulseTimerRef.current !== null) {
@@ -277,71 +216,11 @@ export function PaymentsPage() {
         };
     }, [handoverPeriod, refreshTick]);
 
-    // Load uncapped payable bills for Record Payment modal
-    const loadPayableBills = useCallback(async (preselectBillId) => {
-        setPayableLoading(true);
-        setPayableError(null);
-        try {
-            const res = await apiGet('/bills/payable');
-            const list = Array.isArray(res) ? res : [];
-            const byId = new Map();
-            for (const bill of list) {
-                byId.set(bill.id, bill);
-            }
-            let preselected = null;
-            if (preselectBillId) {
-                const numericId = Number(preselectBillId);
-                if (Number.isFinite(numericId) && numericId > 0) {
-                    preselected = byId.get(numericId) ?? null;
-                    if (!preselected) {
-                        try {
-                            const single = await apiGet(`/bills/${numericId}`);
-                            byId.set(single.id, single);
-                            preselected = single;
-                        } catch {
-                            // Bill not found; leave unselected
-                        }
-                    }
-                }
-            }
-            const sorted = Array.from(byId.values()).sort((a, b) => {
-                if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;
-                return a.dueDate.localeCompare(b.dueDate);
-            });
-            setPayableBills(sorted);
-            if (preselected) {
-                setRecordForm((prev) => ({
-                    ...prev,
-                    billId: String(preselected.id),
-                    amount:
-                        Number(preselected.balanceAmount) > 0
-                            ? toMoneyInput(preselected.balanceAmount)
-                            : '',
-                }));
-            }
-        } catch (err) {
-            setPayableBills([]);
-            setPayableError(extractApiErrorMessage(err, 'Unable to load unpaid bills.'));
-        } finally {
-            setPayableLoading(false);
-        }
+    const openRecordModal = useCallback((preselectBillId) => {
+        setRecordPreselectId(preselectBillId ?? null);
+        setRecordSession((k) => k + 1);
+        setRecordOpen(true);
     }, []);
-
-    const openRecordModal = useCallback(
-        (preselectBillId) => {
-            recordIdemKeyRef.current = createIdempotencyKey();
-            setRecordOpen(true);
-            setRecordForm(defaultRecordForm(preselectBillId ?? '', ''));
-            setRecordTouched({});
-            setRecordSubmitted(false);
-            setRecordServerError(null);
-            setRecordFieldErrors({});
-            setRecordRefVerify({ checking: false, duplicate: false });
-            setPayableError(null);
-            void loadPayableBills(preselectBillId);
-        },
-        [loadPayableBills]
-    );
 
     // Honor ?new=1 and ?billId=... query params
     const newParam = searchParams.get('new');
@@ -445,76 +324,18 @@ export function PaymentsPage() {
         setPage(0);
     };
 
-    // Selected bill in Record Payment modal
-    const selectedBill = useMemo(
-        () => payableBills.find((b) => String(b.id) === recordForm.billId) ?? null,
-        [payableBills, recordForm.billId]
-    );
-
-    const liveRecordErrors = useMemo(
-        () => validateRecordForm(recordForm, selectedBill),
-        [recordForm, selectedBill]
-    );
-
-    const visibleRecordError = (field) => {
-        if (recordFieldErrors[field]) return recordFieldErrors[field];
-        if (recordSubmitted || recordTouched[field]) return liveRecordErrors[field];
-        return undefined;
-    };
-
-    const closeRecordModal = () => {
-        if (savingRecord || savingRecordRef.current) return;
+    const handleRecordSuccess = (created) => {
         setRecordOpen(false);
-    };
-
-    const handleRecordSubmit = async (e) => {
-        e.preventDefault();
-        if (savingRecordRef.current) return;
-        setRecordSubmitted(true);
-        setRecordServerError(null);
-        setRecordFieldErrors({});
-
-        const errs = validateRecordForm(recordForm, selectedBill);
-        if (Object.keys(errs).length > 0) return;
-        if (recordForm.method !== 'CASH' && recordRefVerify.duplicate) return;
-
-        const amount = parseRequiredMoney(recordForm.amount);
-        const payload = {
-            billId: Number(recordForm.billId),
-            amount,
-            method: recordForm.method,
-            referenceNumber:
-                recordForm.method === 'CASH' ? null : recordForm.referenceNumber.trim() || null,
-            paymentDate: recordForm.paymentDate,
-            notes: recordForm.notes.trim() || null,
-        };
-        const idemKey = recordIdemKeyRef.current || createIdempotencyKey();
-        recordIdemKeyRef.current = idemKey;
-
-        savingRecordRef.current = true;
-        setSavingRecord(true);
-        try {
-            const created = await apiPost('/payments', payload, {
-                headers: { 'Idempotency-Key': idemKey },
-            });
-            setRecordOpen(false);
-            setBanner({
-                variant: 'success',
-                title: 'Payment recorded',
-                message: `Receipt ${created.receiptNumber} · ${formatPeso(created.amount)} received from ${created.tenantName}.`,
-                receiptId: created.id,
-                updatedStatus: created.billStatus,
-            });
-            triggerStampPulse(created.id);
-            setPage(0);
-            setRefreshTick((t) => t + 1);
-        } catch (err) {
-            setRecordServerError(extractApiErrorMessage(err, 'Could not record payment.'));
-            setRecordFieldErrors(extractFieldErrors(err));
-        } finally {
-            savingRecordRef.current = false;
-            setSavingRecord(false);
-        }
+        setBanner({
+            variant: 'success',
+            title: 'Payment recorded',
+            message: `Receipt ${created.receiptNumber} · ${formatPeso(created.amount)} received from ${created.tenantName}.`,
+            receiptId: created.id,
+            updatedStatus: created.billStatus,
+        });
+        triggerStampPulse(created.id);
+        setPage(0);
+        setRefreshTick((t) => t + 1);
     };
 
     // Edit payment modal (Landlord only)
@@ -869,10 +690,10 @@ export function PaymentsPage() {
             {/* Search & Filters */}
             <form className="filter-bar" onSubmit={handleFilterSubmit}>
                 <div className="filter-field" style={{ flex: '2 1 200px' }}>
-                    <label htmlFor={searchId}>Search</label>
-                    <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                    <label htmlFor={`${uid}-search`}>Search</label>
+                    <div className="row-wrap" style={{ flexWrap: 'nowrap' }}>
                         <input
-                            id={searchId}
+                            id={`${uid}-search`}
                             type="search"
                             className="form-input"
                             placeholder="Receipt no., tenant, room or notes"
@@ -890,9 +711,9 @@ export function PaymentsPage() {
                 </div>
 
                 <div className="filter-field">
-                    <label htmlFor={filterTenantId}>Tenant</label>
+                    <label htmlFor={`${uid}-filter-tenant`}>Tenant</label>
                     <select
-                        id={filterTenantId}
+                        id={`${uid}-filter-tenant`}
                         className="form-select"
                         value={tenantFilter}
                         onChange={(e) => {
@@ -910,9 +731,9 @@ export function PaymentsPage() {
                 </div>
 
                 <div className="filter-field">
-                    <label htmlFor={filterRefId}>Reference number</label>
+                    <label htmlFor={`${uid}-filter-ref`}>Reference number</label>
                     <input
-                        id={filterRefId}
+                        id={`${uid}-filter-ref`}
                         type="text"
                         className="form-input tabular-nums"
                         placeholder="GCash / Bank ref"
@@ -922,9 +743,9 @@ export function PaymentsPage() {
                 </div>
 
                 <div className="filter-field">
-                    <label htmlFor={filterMethodId}>Method</label>
+                    <label htmlFor={`${uid}-filter-method`}>Method</label>
                     <select
-                        id={filterMethodId}
+                        id={`${uid}-filter-method`}
                         className="form-select"
                         value={methodFilter}
                         onChange={(e) => {
@@ -1102,295 +923,13 @@ export function PaymentsPage() {
                 </>
             )}
 
-            {/* Record Payment Modal — Single-column, fast mobile UX, >=44px tap targets */}
-            <ModalDialog
+            <RecordPaymentModal
                 open={recordOpen}
-                onClose={closeRecordModal}
-                title="Record payment"
-                size="sm"
-                lightDismiss={!savingRecord}
-                busy={savingRecord}
-            >
-                <form onSubmit={handleRecordSubmit} noValidate>
-                    {payableError && (
-                        <div style={{ marginBlockEnd: 'var(--space-3)' }}>
-                            <AlertBanner
-                                variant="error"
-                                title="Could not load unpaid bills"
-                                message={payableError}
-                                primaryAction={{
-                                    label: 'Try again',
-                                    onClick: () =>
-                                        void loadPayableBills(recordForm.billId || undefined),
-                                }}
-                            />
-                        </div>
-                    )}
-
-                    {recordServerError && (
-                        <div style={{ marginBlockEnd: 'var(--space-3)' }}>
-                            <AlertBanner
-                                variant="error"
-                                title="Payment denied"
-                                message={recordServerError}
-                            />
-                        </div>
-                    )}
-
-                    <FormField
-                        id={recBillId}
-                        label="Unpaid or partial bill"
-                        required
-                        hint={
-                            payableLoading
-                                ? 'Loading unpaid bills…'
-                                : !payableError && payableBills.length === 0
-                                  ? 'No unpaid or partial bills available.'
-                                  : undefined
-                        }
-                        error={visibleRecordError('billId')}
-                    >
-                        {(fieldProps) => (
-                            <select
-                                {...fieldProps}
-                                className="form-select"
-                                value={recordForm.billId}
-                                onChange={(e) => {
-                                    const nextBillId = e.target.value;
-                                    const picked = payableBills.find(
-                                        (b) => String(b.id) === nextBillId
-                                    );
-                                    setRecordForm((prev) => ({
-                                        ...prev,
-                                        billId: nextBillId,
-                                        amount: picked ? toMoneyInput(picked.balanceAmount) : '',
-                                    }));
-                                    setRecordTouched((t) => ({ ...t, billId: true }));
-                                    setRecordServerError(null);
-                                }}
-                                disabled={savingRecord || payableLoading}
-                                required
-                            >
-                                <option value="">Select bill…</option>
-                                {payableBills.map((bill) => (
-                                    <option key={bill.id} value={bill.id}>
-                                        {bill.tenantName}
-                                        {bill.roomNumber ? ` · Room ${bill.roomNumber}` : ''} ·{' '}
-                                        {formatBillingMonth(bill.billingMonth, true)} · Balance{' '}
-                                        {formatPeso(bill.balanceAmount)}
-                                    </option>
-                                ))}
-                            </select>
-                        )}
-                    </FormField>
-
-                    {selectedBill && (
-                        <div
-                            style={{
-                                display: 'flex',
-                                flexWrap: 'wrap',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                                gap: 'var(--space-2)',
-                                padding: 'var(--space-2) var(--space-3)',
-                                marginBlockEnd: 'var(--space-3)',
-                                border: '1px solid var(--color-ruled-line)',
-                                borderRadius: 'var(--radius-sheet)',
-                                backgroundColor: 'var(--surface-mint-subtle)',
-                            }}
-                        >
-                            <div
-                                style={{
-                                    display: 'flex',
-                                    flexWrap: 'wrap',
-                                    alignItems: 'center',
-                                    gap: 'var(--space-2)',
-                                }}
-                            >
-                                {selectedBill.roomNumber && (
-                                    <KeyTag
-                                        roomNumber={selectedBill.roomNumber}
-                                        status={safeRoomStatus(selectedBill.roomStatus)}
-                                        size="sm"
-                                    />
-                                )}
-                                <StatusChip status={selectedBill.status} />
-                                {selectedBill.overdue && (
-                                    <span
-                                        className="text-sm tabular-nums"
-                                        style={{ color: 'var(--color-stamp-red)', fontWeight: 600 }}
-                                    >
-                                        {selectedBill.daysOverdue}d overdue
-                                    </span>
-                                )}
-                            </div>
-                            <div className="tabular-nums">
-                                <span className="text-sm text-muted">Balance: </span>
-                                <strong>
-                                    <PesoAmount amount={selectedBill.balanceAmount} />
-                                </strong>
-                            </div>
-                        </div>
-                    )}
-
-                    <FormField
-                        id={recAmountId}
-                        label="Amount (₱)"
-                        required
-                        hint={
-                            selectedBill
-                                ? `Remaining balance: ${formatPeso(selectedBill.balanceAmount)}`
-                                : undefined
-                        }
-                        error={visibleRecordError('amount')}
-                    >
-                        {(fieldProps) => (
-                            <input
-                                {...fieldProps}
-                                type="number"
-                                inputMode="decimal"
-                                step="0.01"
-                                min="0.01"
-                                max={selectedBill ? Number(selectedBill.balanceAmount) : undefined}
-                                className="form-input tabular-nums"
-                                placeholder="0.00"
-                                value={recordForm.amount}
-                                onChange={(e) => {
-                                    setRecordForm((prev) => ({ ...prev, amount: e.target.value }));
-                                    setRecordTouched((t) => ({ ...t, amount: true }));
-                                }}
-                                disabled={savingRecord}
-                                required
-                            />
-                        )}
-                    </FormField>
-
-                    <div className="form-field">
-                        <span className="form-label">
-                            Payment method <span className="form-required-mark">*</span>
-                        </span>
-                        <div className="payment-method-grid">
-                            {['CASH', 'GCASH', 'BANK_TRANSFER'].map((m) => {
-                                const selected = recordForm.method === m;
-                                return (
-                                    <button
-                                        key={m}
-                                        type="button"
-                                        className={`btn ${selected ? 'btn-primary' : 'btn-secondary'}`}
-                                        aria-pressed={selected}
-                                        onClick={() =>
-                                            setRecordForm((prev) => ({
-                                                ...prev,
-                                                method: m,
-                                                referenceNumber:
-                                                    m === 'CASH' ? '' : prev.referenceNumber,
-                                            }))
-                                        }
-                                        disabled={savingRecord}
-                                    >
-                                        {formatPaymentMethod(m)}
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </div>
-
-                    {recordForm.method !== 'CASH' && (
-                        <PaymentReferenceField
-                            id={recRefId}
-                            method={recordForm.method}
-                            value={recordForm.referenceNumber}
-                            onChange={(nextValue) => {
-                                setRecordForm((prev) => ({
-                                    ...prev,
-                                    referenceNumber: nextValue,
-                                }));
-                                setRecordFieldErrors((prev) => ({ ...prev, referenceNumber: undefined }));
-                                setRecordServerError(null);
-                            }}
-                            onBlur={() =>
-                                setRecordTouched((t) => ({ ...t, referenceNumber: true }))
-                            }
-                            error={recordFieldErrors.referenceNumber}
-                            touched={Boolean(recordTouched.referenceNumber)}
-                            submitted={recordSubmitted}
-                            disabled={savingRecord}
-                            onVerificationChange={setRecordRefVerify}
-                        />
-                    )}
-
-                    <FormField
-                        id={recDateId}
-                        label="Payment date"
-                        required
-                        error={visibleRecordError('paymentDate')}
-                    >
-                        {(fieldProps) => (
-                            <input
-                                {...fieldProps}
-                                type="date"
-                                max={getTodayPhIso()}
-                                className="form-input tabular-nums"
-                                value={recordForm.paymentDate}
-                                onChange={(e) => {
-                                    setRecordForm((prev) => ({
-                                        ...prev,
-                                        paymentDate: e.target.value,
-                                    }));
-                                    setRecordTouched((t) => ({ ...t, paymentDate: true }));
-                                }}
-                                disabled={savingRecord}
-                                required
-                            />
-                        )}
-                    </FormField>
-
-                    <FormField
-                        id={recNotesId}
-                        label="Notes"
-                        hint="Optional"
-                        error={visibleRecordError('notes')}
-                    >
-                        {(fieldProps) => (
-                            <input
-                                {...fieldProps}
-                                type="text"
-                                className="form-input"
-                                placeholder="Optional note"
-                                value={recordForm.notes}
-                                onChange={(e) =>
-                                    setRecordForm((prev) => ({ ...prev, notes: e.target.value }))
-                                }
-                                disabled={savingRecord}
-                            />
-                        )}
-                    </FormField>
-
-                    <div
-                        className="button-row button-row--end"
-                        style={{ marginBlockStart: 'var(--space-4)' }}
-                    >
-                        <button
-                            type="button"
-                            className="btn btn-secondary"
-                            style={{ minHeight: 'var(--tap-target-min)' }}
-                            onClick={closeRecordModal}
-                            disabled={savingRecord}
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="submit"
-                            className="btn btn-primary"
-                            style={{ minHeight: 'var(--tap-target-min)' }}
-                            disabled={savingRecord}
-                        >
-                            <Plus size={16} aria-hidden="true" />
-                            <span>{savingRecord ? 'Recording…' : 'Record payment'}</span>
-                        </button>
-                    </div>
-                </form>
-            </ModalDialog>
+                preselectBillId={recordPreselectId}
+                sessionKey={recordSession}
+                onClose={() => setRecordOpen(false)}
+                onSuccess={handleRecordSuccess}
+            />
 
             {/* Edit Payment Modal (Landlord only) */}
             <ModalDialog
@@ -1409,7 +948,7 @@ export function PaymentsPage() {
                 {editTarget && (
                     <form onSubmit={handleEditSubmit} noValidate>
                         {editServerError && (
-                            <div style={{ marginBlockEnd: 'var(--space-3)' }}>
+                            <div className="mb-3">
                                 <AlertBanner
                                     variant="error"
                                     title="Update denied"
@@ -1450,7 +989,7 @@ export function PaymentsPage() {
                         </div>
 
                         <FormField
-                            id={editAmountId}
+                            id={`${uid}-edit-amount`}
                             label="Amount (₱)"
                             required
                             error={visibleEditError('amount')}
@@ -1478,39 +1017,21 @@ export function PaymentsPage() {
                             )}
                         </FormField>
 
-                        <div className="form-field">
-                            <span className="form-label">
-                                Payment method <span className="form-required-mark">*</span>
-                            </span>
-                            <div className="payment-method-grid">
-                                {['CASH', 'GCASH', 'BANK_TRANSFER'].map((m) => {
-                                    const selected = editForm.method === m;
-                                    return (
-                                        <button
-                                            key={m}
-                                            type="button"
-                                            className={`btn ${selected ? 'btn-primary' : 'btn-secondary'}`}
-                                            aria-pressed={selected}
-                                            onClick={() =>
-                                                setEditForm((prev) => ({
-                                                    ...prev,
-                                                    method: m,
-                                                    referenceNumber:
-                                                        m === 'CASH' ? '' : prev.referenceNumber,
-                                                }))
-                                            }
-                                            disabled={savingEdit}
-                                        >
-                                            {formatPaymentMethod(m)}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
+                        <PaymentMethodToggle
+                            value={editForm.method}
+                            onChange={(m) =>
+                                setEditForm((prev) => ({
+                                    ...prev,
+                                    method: m,
+                                    referenceNumber: m === 'CASH' ? '' : prev.referenceNumber,
+                                }))
+                            }
+                            disabled={savingEdit}
+                        />
 
                         {editForm.method !== 'CASH' && (
                             <PaymentReferenceField
-                                id={editRefId}
+                                id={`${uid}-edit-ref`}
                                 method={editForm.method}
                                 value={editForm.referenceNumber}
                                 excludePaymentId={editTarget.id}
@@ -1537,7 +1058,7 @@ export function PaymentsPage() {
                         )}
 
                         <FormField
-                            id={editDateId}
+                            id={`${uid}-edit-date`}
                             label="Payment date"
                             required
                             error={visibleEditError('paymentDate')}
@@ -1562,7 +1083,7 @@ export function PaymentsPage() {
                             )}
                         </FormField>
 
-                        <FormField id={editNotesId} label="Notes" hint="Optional">
+                        <FormField id={`${uid}-edit-notes`} label="Notes" hint="Optional">
                             {(fieldProps) => (
                                 <input
                                     {...fieldProps}
@@ -1578,7 +1099,7 @@ export function PaymentsPage() {
                         </FormField>
 
                         <FormField
-                            id={editReasonId}
+                            id={`${uid}-edit-reason`}
                             label="Reason for editing"
                             required
                             hint="Logged in audit trail"

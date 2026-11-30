@@ -1,4 +1,3 @@
-import { ApiError } from '../api/client';
 import { formatPeso, formatPhYearMonth, getCurrentPhYearMonth, getTodayPhIso } from '../utils/format';
 export { getCurrentPhYearMonth };
 export function formatBillingMonth(billingMonth, short = false) {
@@ -156,12 +155,14 @@ export function formatPaymentMethod(method) {
             return method ?? '—';
     }
 }
-export function safeRoomStatus(status) {
-    if (status === 'AVAILABLE' || status === 'OCCUPIED' || status === 'UNAVAILABLE') {
-        return status;
-    }
-    return 'OCCUPIED';
-}
+import {
+    extractApiErrorMessage,
+    extractFieldErrors,
+    safeRoomStatus,
+} from '../utils/apiHelpers';
+
+export { extractApiErrorMessage, extractFieldErrors, safeRoomStatus };
+
 export function formatRoleLabel(role) {
     if (role === 'LANDLORD')
         return 'Landlord';
@@ -191,21 +192,6 @@ export function parseRequiredMoney(raw) {
     if (!Number.isFinite(num))
         return null;
     return Math.round(num * 100) / 100;
-}
-export function extractApiErrorMessage(err, fallback) {
-    if (err instanceof ApiError) {
-        return err.message || fallback;
-    }
-    if (err instanceof Error && err.message) {
-        return err.message;
-    }
-    return fallback;
-}
-export function extractFieldErrors(err) {
-    if (err instanceof ApiError && err.fieldErrors) {
-        return err.fieldErrors;
-    }
-    return {};
 }
 export function hasUtilityBreakdown(record) {
     if (!record)

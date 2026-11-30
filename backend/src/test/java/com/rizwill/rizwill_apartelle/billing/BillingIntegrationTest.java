@@ -283,6 +283,29 @@ class BillingIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("NEGATIVE_CHARGE"));
 
+		// DENIED: monetary & meter rate upper bounds return 422 instead of DB overflow 409
+		mockMvc.perform(post("/api/bills")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(billPayload(activeTenant.getId(), currentYm.toString(), "100000000.00", "0", "0", null, currentYm.atDay(10), null)))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("AMOUNT_TOO_LARGE"));
+
+		mockMvc.perform(post("/api/bills")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"tenantId", activeTenant.getId(),
+								"billingMonth", currentYm.toString(),
+								"rentAmount", new BigDecimal("5000.00"),
+								"electricityPrevReading", new BigDecimal("10.00"),
+								"electricityCurrReading", new BigDecimal("20.00"),
+								"electricityRate", new BigDecimal("10000.0000"),
+								"dueDate", currentYm.atDay(10).toString()
+						))))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("INVALID_METER_READING"));
+
 		// DENIED: non-positive total
 		mockMvc.perform(post("/api/bills")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
@@ -434,13 +457,41 @@ class BillingIntegrationTest {
 				.andExpect(jsonPath("$.onVoidedBill").value(true))
 				.andExpect(jsonPath("$.billVoidReason").value("Duplicate charge error"));
 
-		// DENIED: editing a payment that belongs to a VOIDED bill
+		// DENIED: editing or deleting a payment that belongs to a VOIDED bill
 		mockMvc.perform(put("/api/payments/" + paymentId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(updatePaymentPayload("1500", PaymentMethod.CASH, null, todayPh, null, "Attempt edit on voided bill")))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("BILL_VOIDED"));
+
+		mockMvc.perform(delete("/api/payments/" + paymentId)
+						.param("reason", "Attempt delete on voided bill")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("BILL_VOIDED"));
+
+		// DENIED: invalid date ranges on payments list & CSV export -> 422 INVALID_DATE_RANGE
+		mockMvc.perform(get("/api/payments")
+						.param("dateFrom", "2026-12-10")
+						.param("dateTo", "2026-12-01")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("INVALID_DATE_RANGE"));
+
+		mockMvc.perform(get("/api/payments/export.csv")
+						.param("dateFrom", "2026-12-10")
+						.param("dateTo", "2026-12-01")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("INVALID_DATE_RANGE"));
+
+		// LIKE wildcard characters (% and _) must be escaped rather than matching everything
+		mockMvc.perform(get("/api/bills")
+						.param("search", "%")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.totalElements").value(0));
 
 		// Separator-only reference/search filters must not match "%null%" across unrelated normalized references
 		mockMvc.perform(get("/api/payments")
@@ -691,11 +742,17 @@ class BillingIntegrationTest {
 				.andExpect(jsonPath("$.billStatus").value("PARTIAL"))
 				.andExpect(jsonPath("$.billBalance").value(500.00));
 
-		// Landlord DENIED deleting without reason
+		// Landlord DENIED deleting without reason or with > 1000-char reason param
 		mockMvc.perform(delete("/api/payments/" + p2Id)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("DELETE_REASON_REQUIRED"));
+
+		mockMvc.perform(delete("/api/payments/" + p2Id)
+						.param("reason", "x".repeat(1001))
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
 
 		// Landlord deletes p2 via JSON body reason and p3 via query param reason -> bill recalculates to PARTIAL (1500 paid, 3500 balance)
 		mockMvc.perform(delete("/api/payments/" + p2Id)

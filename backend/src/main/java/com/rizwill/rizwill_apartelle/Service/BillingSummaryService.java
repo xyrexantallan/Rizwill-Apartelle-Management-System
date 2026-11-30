@@ -86,8 +86,7 @@ public class BillingSummaryService implements TenantUnpaidBalanceLookup {
 
 	@Transactional(readOnly = true)
 	public TenantStatementDto getTenantStatement(Long tenantId) {
-		Tenant tenant = tenantRepository.findById(tenantId)
-				.orElseThrow(() -> new ResourceNotFoundException("Tenant", tenantId));
+		Tenant tenant = ResourceNotFoundException.requireFound(tenantRepository.findById(tenantId), "Tenant", tenantId);
 
 		Room room = tenant.getRoom();
 		LocalDate todayPh = LocalDate.now(clock);

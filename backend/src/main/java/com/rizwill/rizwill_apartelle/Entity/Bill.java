@@ -21,6 +21,12 @@ import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import jakarta.persistence.Version;
 
+/**
+ * Monthly bill entity. Active (non-VOIDED) uniqueness per (tenant_id, billing_month) is enforced
+ * in BillService via a PESSIMISTIC_WRITE lock on Tenant before duplicate checks, because VOIDED
+ * bills may coexist with a replacement bill for the same tenant and billing month (and neither
+ * MySQL nor H2 MODE=MySQL supports portable partial unique indexes via JPA @Table).
+ */
 @Entity
 @Table(
 		name = "bills",
