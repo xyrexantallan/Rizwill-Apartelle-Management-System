@@ -16,6 +16,8 @@ public record BulkBillPreviewItemDto(
 		boolean eligible,
 		String skipReason,
 		BigDecimal suggestedRent,
-		String formula
+		String formula,
+		BigDecimal lastElectricityReading,
+		BigDecimal lastWaterReading
 ) {
 }

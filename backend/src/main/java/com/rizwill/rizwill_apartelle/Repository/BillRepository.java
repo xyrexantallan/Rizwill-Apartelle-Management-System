@@ -91,4 +91,15 @@ public interface BillRepository extends JpaRepository<Bill, Long>, JpaSpecificat
 			@Param("billingMonth") String billingMonth,
 			@Param("excludedStatus") BillStatus excludedStatus
 	);
+
+	@Query("""
+			select b from Bill b
+			where b.tenant.id in :tenantIds
+			  and b.status <> :excludedStatus
+			order by b.tenant.id asc, b.billingMonth desc, b.createdAt desc, b.id desc
+			""")
+	List<Bill> findLatestNonVoidedForTenants(
+			@Param("tenantIds") Collection<Long> tenantIds,
+			@Param("excludedStatus") BillStatus excludedStatus
+	);
 }
