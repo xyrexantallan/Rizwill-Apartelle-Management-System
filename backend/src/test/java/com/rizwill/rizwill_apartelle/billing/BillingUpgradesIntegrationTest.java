@@ -48,6 +48,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -511,6 +512,156 @@ class BillingUpgradesIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$[*].id", hasItem(tenant.getId().intValue())))
 				.andExpect(jsonPath("$[*].roomNumber", hasItem("UPG-C1")));
+	}
+
+	@Test
+	void centralizedSettingsAndBulkMeterGenerationWorkEndToEnd() throws Exception {
+		String landlordToken = login(LANDLORD_EMAIL, LANDLORD_PASS);
+		String caretakerToken = login(CARETAKER_EMAIL, CARETAKER_PASS);
+
+		// 1. Verify all 5 centralized settings are seeded and readable
+		MvcResult listRes = mockMvc.perform(get("/api/settings")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$[*].settingKey", hasItem("default_electricity_rate")))
+				.andExpect(jsonPath("$[*].settingKey", hasItem("default_water_rate")))
+				.andExpect(jsonPath("$[*].settingKey", hasItem("default_bill_due_day")))
+				.andExpect(jsonPath("$[*].settingKey", hasItem("repair_auto_approve_limit")))
+				.andExpect(jsonPath("$[*].settingKey", hasItem("repair_caretaker_overrun_percent")))
+				.andReturn();
+		assertThat(objectMapper.readTree(listRes.getResponse().getContentAsString()).size()).isGreaterThanOrEqualTo(5);
+
+		// 2. Caretakers cannot update centralized settings (403)
+		mockMvc.perform(put("/api/settings/default_electricity_rate")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("settingValue", "15.00"))))
+				.andExpect(status().isForbidden());
+
+		// 3. Invalid setting values return 422
+		mockMvc.perform(put("/api/settings/default_electricity_rate")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("settingValue", "0"))))
+				.andExpect(status().is(422))
+				.andExpect(jsonPath("$.code").value("INVALID_SETTING_VALUE"));
+
+		mockMvc.perform(put("/api/settings/default_bill_due_day")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("settingValue", "31"))))
+				.andExpect(status().is(422))
+				.andExpect(jsonPath("$.code").value("INVALID_SETTING_VALUE"));
+
+		mockMvc.perform(put("/api/settings/repair_caretaker_overrun_percent")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("settingValue", "-5"))))
+				.andExpect(status().is(422))
+				.andExpect(jsonPath("$.code").value("INVALID_SETTING_VALUE"));
+
+		// 4. Landlord updates utility rates and due day, and verify bulk-preview reflects them
+		mockMvc.perform(put("/api/settings/default_electricity_rate")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("settingValue", "13.25"))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.settingValue").value("13.25"));
+
+		mockMvc.perform(put("/api/settings/default_water_rate")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("settingValue", "45.00"))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.settingValue").value("45.00"));
+
+		mockMvc.perform(put("/api/settings/default_bill_due_day")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("settingValue", "10"))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.settingValue").value("10"));
+
+		Room room = createRoom("UPG-SET-1", 1, new BigDecimal("5000.00"));
+		Tenant tenant = createTenant("Meter Bulk Tenant", room);
+
+		// Create prior month bill with meter readings (Elec curr = 150.00, Water curr = 40.00)
+		mockMvc.perform(post("/api/bills")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.ofEntries(
+								Map.entry("tenantId", tenant.getId()),
+								Map.entry("billingMonth", "2026-08"),
+								Map.entry("rentAmount", 5000),
+								Map.entry("electricityPrevReading", 100),
+								Map.entry("electricityCurrReading", 150),
+								Map.entry("electricityRate", 12),
+								Map.entry("waterPrevReading", 30),
+								Map.entry("waterCurrReading", 40),
+								Map.entry("waterRate", 40),
+								Map.entry("otherChargesAmount", 0),
+								Map.entry("dueDate", "2026-08-10")
+						))))
+				.andExpect(status().isCreated());
+
+		// Preview 2026-09 without explicit dueDate -> receives configured due day 10 + rates + prior meter readings
+		MvcResult previewRes = mockMvc.perform(get("/api/bills/bulk-preview")
+						.param("billingMonth", "2026-09")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.defaultDueDate").value("2026-09-10"))
+				.andExpect(jsonPath("$.defaultElectricityRate").value(13.25))
+				.andExpect(jsonPath("$.defaultWaterRate").value(45.00))
+				.andReturn();
+
+		JsonNode previewJson = objectMapper.readTree(previewRes.getResponse().getContentAsString());
+		JsonNode meterItem = findByTenantId(previewJson.get("items"), tenant.getId());
+		assertThat(meterItem.get("eligible").asBoolean()).isTrue();
+		assertThat(meterItem.get("lastElectricityReading").decimalValue()).isEqualByComparingTo("150.00");
+		assertThat(meterItem.get("lastWaterReading").decimalValue()).isEqualByComparingTo("40.00");
+
+		// 5. Submit bulk bills using meter readings: (250 - 150) * 13.25 = 1325.00; (46 - 40) * 45.00 = 270.00; Total = 6595.00
+		mockMvc.perform(post("/api/bills/bulk")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"billingMonth", "2026-09",
+								"dueDate", "2026-09-10",
+								"items", List.of(Map.ofEntries(
+										Map.entry("tenantId", tenant.getId()),
+										Map.entry("rentAmount", 5000),
+										Map.entry("electricityPrevReading", 150),
+										Map.entry("electricityCurrReading", 250),
+										Map.entry("electricityRate", 13.25),
+										Map.entry("waterPrevReading", 40),
+										Map.entry("waterCurrReading", 46),
+										Map.entry("waterRate", 45.00),
+										Map.entry("otherChargesAmount", 0)
+								))
+						))))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.createdCount").value(1))
+				.andExpect(jsonPath("$.bills[0].electricityAmount").value(1325.00))
+				.andExpect(jsonPath("$.bills[0].waterAmount").value(270.00))
+				.andExpect(jsonPath("$.bills[0].utilitiesAmount").value(1595.00))
+				.andExpect(jsonPath("$.bills[0].totalAmount").value(6595.00));
+
+		// Restore centralized settings defaults
+		mockMvc.perform(put("/api/settings/default_electricity_rate")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("settingValue", "12.50"))))
+				.andExpect(status().isOk());
+		mockMvc.perform(put("/api/settings/default_water_rate")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("settingValue", "50.00"))))
+				.andExpect(status().isOk());
+		mockMvc.perform(put("/api/settings/default_bill_due_day")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("settingValue", "5"))))
+				.andExpect(status().isOk());
 	}
 
 	private JsonNode findByTenantId(JsonNode items, Long tenantId) {

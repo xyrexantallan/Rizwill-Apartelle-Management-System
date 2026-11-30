@@ -172,7 +172,90 @@
 
 /* Bulk monthly bill generation modal table */
 dialog.modal-dialog.modal-dialog--bulk {
-  width: min(1080px, calc(100vw - 32px));
+  width: min(1180px, calc(100dvw - 32px));
+}
+
+.bulk-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--color-ruled-line);
+  border-radius: var(--radius-sheet);
+  background-color: var(--surface-mint-subtle);
+}
+
+.bulk-mode-toggle {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.bulk-rates-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.bulk-rate-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bulk-rate-field label {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-muted-ink);
+}
+
+.bulk-rate-field .bulk-bill-input {
+  width: 104px;
+}
+
+.bulk-meter-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.bulk-meter-inputs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.bulk-meter-pair {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bulk-meter-pair-label {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--color-muted-ink);
+  text-align: end;
+}
+
+.bulk-meter-input {
+  width: 78px;
+}
+
+.bulk-meter-calc {
+  font-size: var(--text-xs);
+  color: var(--color-muted-ink);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.bulk-meter-calc--error {
+  color: var(--color-stamp-red);
+  font-weight: 500;
 }
 
 .bulk-bill-table thead th,
@@ -234,7 +317,7 @@ dialog.modal-dialog.modal-dialog--bulk {
   cursor: pointer;
 }
 
-@container (width < 600px) {
+@container (width < 700px) {
   .bulk-bill-table tbody td {
     padding: 6px 0;
   }
@@ -248,6 +331,15 @@ dialog.modal-dialog.modal-dialog--bulk {
   .bulk-bill-input {
     width: min(140px, 100%);
     min-height: var(--tap-target-min);
+  }
+
+  .bulk-meter-inputs {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+
+  .bulk-meter-input {
+    width: 96px;
   }
 }
 

@@ -68,6 +68,7 @@ public class BillService {
 	private final BillRepository billRepository;
 	private final PaymentRepository paymentRepository;
 	private final TenantRepository tenantRepository;
+	private final AppSettingService appSettingService;
 	private final AuditService auditService;
 	private final Clock clock;
 
@@ -75,12 +76,14 @@ public class BillService {
 			BillRepository billRepository,
 			PaymentRepository paymentRepository,
 			TenantRepository tenantRepository,
+			AppSettingService appSettingService,
 			AuditService auditService,
 			Clock clock
 	) {
 		this.billRepository = billRepository;
 		this.paymentRepository = paymentRepository;
 		this.tenantRepository = tenantRepository;
+		this.appSettingService = appSettingService;
 		this.auditService = auditService;
 		this.clock = clock;
 	}
@@ -128,7 +131,12 @@ public class BillService {
 	public BulkBillPreviewDto getBulkBillPreview(String billingMonth, LocalDate dueDate) {
 		String trimmedMonth = billingMonth != null ? billingMonth.trim() : "";
 		YearMonth billingYm = parseBillingMonth(trimmedMonth);
-		LocalDate defaultDueDate = dueDate != null ? dueDate : billingYm.atDay(5);
+		int configuredDueDay = appSettingService.getDefaultBillDueDay();
+		LocalDate defaultDueDate = dueDate != null
+				? dueDate
+				: billingYm.atDay(Math.min(Math.max(configuredDueDay, 1), billingYm.lengthOfMonth()));
+		BigDecimal defaultElectricityRate = appSettingService.getDefaultElectricityRate();
+		BigDecimal defaultWaterRate = appSettingService.getDefaultWaterRate();
 
 		List<Tenant> activeTenants = new ArrayList<>(tenantRepository.findByStatusWithRoom(TenantStatus.ACTIVE));
 		activeTenants.sort(
@@ -142,6 +150,21 @@ public class BillService {
 		Set<Long> alreadyBilledTenantIds = new HashSet<>(
 				billRepository.findBilledTenantIdsForMonth(trimmedMonth, BillStatus.VOIDED)
 		);
+
+		Map<Long, BigDecimal> lastElecReadingByTenant = new HashMap<>();
+		Map<Long, BigDecimal> lastWaterReadingByTenant = new HashMap<>();
+		if (!activeTenants.isEmpty()) {
+			List<Long> activeTenantIds = activeTenants.stream().map(Tenant::getId).toList();
+			for (Bill priorBill : billRepository.findLatestNonVoidedForTenants(activeTenantIds, BillStatus.VOIDED)) {
+				Long tid = priorBill.getTenant().getId();
+				if (!lastElecReadingByTenant.containsKey(tid) && priorBill.getElectricityCurrReading() != null) {
+					lastElecReadingByTenant.put(tid, priorBill.getElectricityCurrReading());
+				}
+				if (!lastWaterReadingByTenant.containsKey(tid) && priorBill.getWaterCurrReading() != null) {
+					lastWaterReadingByTenant.put(tid, priorBill.getWaterCurrReading());
+				}
+			}
+		}
 
 		Map<Long, Long> activeCountByRoom = new HashMap<>();
 		for (Object[] row : tenantRepository.countByRoomGroupedAndStatus(TenantStatus.ACTIVE)) {
@@ -170,6 +193,8 @@ public class BillService {
 						false,
 						"No room assigned",
 						null,
+						null,
+						null,
 						null
 				));
 				continue;
@@ -192,6 +217,8 @@ public class BillService {
 						false,
 						"Moved in after " + trimmedMonth,
 						null,
+						null,
+						null,
 						null
 				));
 				continue;
@@ -210,6 +237,8 @@ public class BillService {
 						activeCount,
 						false,
 						"Already billed for " + trimmedMonth,
+						null,
+						null,
 						null,
 						null
 				));
@@ -235,11 +264,21 @@ public class BillService {
 					true,
 					null,
 					suggestedRent,
-					formula
+					formula,
+					lastElecReadingByTenant.get(tenant.getId()),
+					lastWaterReadingByTenant.get(tenant.getId())
 			));
 		}
 
-		return new BulkBillPreviewDto(trimmedMonth, defaultDueDate, eligibleCount, skippedCount, items);
+		return new BulkBillPreviewDto(
+				trimmedMonth,
+				defaultDueDate,
+				eligibleCount,
+				skippedCount,
+				defaultElectricityRate,
+				defaultWaterRate,
+				items
+		);
 	}
 
 	@Transactional

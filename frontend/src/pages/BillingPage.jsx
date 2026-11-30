@@ -63,7 +63,7 @@ import {
 
 const PAGE_SIZE = 15;
 
-function defaultBillForm() {
+function defaultBillForm(defaults) {
     const month = getCurrentPhYearMonth();
     return {
         tenantId: '',
@@ -75,16 +75,84 @@ function defaultBillForm() {
         useElectricityMeter: false,
         electricityPrevReading: '',
         electricityCurrReading: '',
-        electricityRate: '',
+        electricityRate: defaults?.electricityRate ?? '12.50',
         waterAmount: '0.00',
         useWaterMeter: false,
         waterPrevReading: '',
         waterCurrReading: '',
-        waterRate: '',
+        waterRate: defaults?.waterRate ?? '50.00',
         otherChargesAmount: '0.00',
         otherChargesDescription: '',
-        dueDate: getDefaultDueDateForMonth(month),
+        dueDate: getDefaultDueDateForMonth(month, defaults?.billDueDay ?? 5),
         notes: '',
+    };
+}
+
+function computeBulkUtilityCell({ mode, fixedStr, prevStr, currStr, lastReading, rateStr }) {
+    if (mode !== 'meter') {
+        const amt = parseMoney(fixedStr);
+        return {
+            valid: amt !== null && amt >= 0,
+            amount: amt,
+            hasMeter: false,
+            consumption: null,
+            prevNum: null,
+            currNum: null,
+            rateNum: null,
+            error: amt === null || amt < 0 ? 'Amount must be ₱0.00 or higher.' : undefined,
+        };
+    }
+    const pTrim = (prevStr ?? '').trim();
+    const cTrim = (currStr ?? '').trim();
+    const rTrim = (rateStr ?? '').trim();
+    const lastStr = lastReading != null ? String(lastReading) : '';
+
+    if (!cTrim && (!pTrim || pTrim === lastStr)) {
+        return {
+            valid: true,
+            amount: 0,
+            hasMeter: false,
+            consumption: null,
+            prevNum: null,
+            currNum: null,
+            rateNum: null,
+            error: undefined,
+        };
+    }
+    if (!cTrim) {
+        return {
+            valid: false,
+            amount: null,
+            hasMeter: true,
+            consumption: null,
+            prevNum: null,
+            currNum: null,
+            rateNum: null,
+            error: 'Enter current reading.',
+        };
+    }
+    const calc = computeMeterAmount(pTrim, cTrim, rTrim);
+    if (!calc.valid) {
+        return {
+            valid: false,
+            amount: null,
+            hasMeter: true,
+            consumption: null,
+            prevNum: null,
+            currNum: null,
+            rateNum: null,
+            error: calc.error,
+        };
+    }
+    return {
+        valid: true,
+        amount: calc.amount,
+        hasMeter: true,
+        consumption: calc.consumption,
+        prevNum: Number(pTrim),
+        currNum: Number(cTrim),
+        rateNum: Number(rTrim),
+        error: undefined,
     };
 }
 
@@ -274,11 +342,19 @@ export function BillingPage() {
     const suggestRequestRef = useRef(0);
 
     // Bulk monthly bill generation modal state
+    const [billingDefaults, setBillingDefaults] = useState({
+        electricityRate: '12.50',
+        waterRate: '50.00',
+        billDueDay: 5,
+    });
     const [bulkOpen, setBulkOpen] = useState(false);
     const [bulkMonth, setBulkMonth] = useState(() => getCurrentPhYearMonth());
     const [bulkDueDate, setBulkDueDate] = useState(() =>
         getDefaultDueDateForMonth(getCurrentPhYearMonth())
     );
+    const [bulkUtilityMode, setBulkUtilityMode] = useState('fixed');
+    const [bulkElecRate, setBulkElecRate] = useState('12.50');
+    const [bulkWaterRate, setBulkWaterRate] = useState('50.00');
     const [bulkPreview, setBulkPreview] = useState(null);
     const [bulkLoading, setBulkLoading] = useState(false);
     const [bulkLoadError, setBulkLoadError] = useState(null);
@@ -352,6 +428,8 @@ export function BillingPage() {
     const formNotesId = useId();
     const bulkMonthId = useId();
     const bulkDueDateId = useId();
+    const bulkElecRateId = useId();
+    const bulkWaterRateId = useId();
     const voidReasonId = useId();
     const voidHandlingId = useId();
     const qpAmountId = useId();
@@ -380,7 +458,7 @@ export function BillingPage() {
         };
     }, []);
 
-    // Load uncapped tenants list for filter and selector
+    // Load uncapped tenants list and centralized billing settings
     useEffect(() => {
         let cancelled = false;
         apiGet('/tenants/options')
@@ -388,6 +466,19 @@ export function BillingPage() {
                 if (!cancelled) {
                     setTenants(Array.isArray(res) ? res : []);
                 }
+            })
+            .catch(() => {
+                // Non-blocking fallback
+            });
+        apiGet('/settings')
+            .then((list) => {
+                if (cancelled || !Array.isArray(list)) return;
+                const map = Object.fromEntries(list.map((s) => [s.settingKey, s.settingValue]));
+                setBillingDefaults({
+                    electricityRate: map.default_electricity_rate ?? '12.50',
+                    waterRate: map.default_water_rate ?? '50.00',
+                    billDueDay: Number(map.default_bill_due_day) || 5,
+                });
             })
             .catch(() => {
                 // Non-blocking fallback
@@ -534,7 +625,7 @@ export function BillingPage() {
     const openCreateModal = () => {
         setBillModalMode('create');
         setEditingBill(null);
-        setBillForm(defaultBillForm());
+        setBillForm(defaultBillForm(billingDefaults));
         setBillTouched({});
         setBillSubmitted(false);
         setBillServerError(null);
@@ -726,51 +817,75 @@ export function BillingPage() {
     };
 
     // Bulk monthly bill generation handlers
-    const fetchBulkPreview = useCallback(async (monthStr, dueDateStr) => {
-        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthStr)) return;
-        const reqId = ++bulkPreviewReqRef.current;
-        setBulkLoading(true);
-        setBulkLoadError(null);
-        setBulkSubmitError(null);
-        try {
-            const qs = buildQueryString({
-                billingMonth: monthStr,
-                dueDate: dueDateStr || undefined,
-            });
-            const preview = await apiGet(`/bills/bulk-preview${qs}`);
-            if (bulkPreviewReqRef.current !== reqId) return;
-            setBulkPreview(preview);
-            const initialRows = {};
-            for (const item of preview.items ?? []) {
-                initialRows[item.tenantId] = {
-                    selected: Boolean(item.eligible),
-                    rentAmount: toMoneyInput(item.suggestedRent ?? 0),
-                    electricityAmount: '0.00',
-                    waterAmount: '0.00',
-                    otherChargesAmount: '0.00',
-                    otherChargesDescription: '',
-                };
+    const fetchBulkPreview = useCallback(
+        async (monthStr, dueDateStr) => {
+            if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthStr)) return;
+            const reqId = ++bulkPreviewReqRef.current;
+            setBulkLoading(true);
+            setBulkLoadError(null);
+            setBulkSubmitError(null);
+            try {
+                const qs = buildQueryString({
+                    billingMonth: monthStr,
+                    dueDate: dueDateStr || undefined,
+                });
+                const preview = await apiGet(`/bills/bulk-preview${qs}`);
+                if (bulkPreviewReqRef.current !== reqId) return;
+                setBulkPreview(preview);
+                setBulkElecRate(
+                    preview.defaultElectricityRate != null
+                        ? String(preview.defaultElectricityRate)
+                        : billingDefaults.electricityRate
+                );
+                setBulkWaterRate(
+                    preview.defaultWaterRate != null
+                        ? String(preview.defaultWaterRate)
+                        : billingDefaults.waterRate
+                );
+                const initialRows = {};
+                for (const item of preview.items ?? []) {
+                    initialRows[item.tenantId] = {
+                        selected: Boolean(item.eligible),
+                        rentAmount: toMoneyInput(item.suggestedRent ?? 0),
+                        electricityAmount: '0.00',
+                        electricityPrevReading:
+                            item.lastElectricityReading != null
+                                ? String(item.lastElectricityReading)
+                                : '',
+                        electricityCurrReading: '',
+                        waterAmount: '0.00',
+                        waterPrevReading:
+                            item.lastWaterReading != null ? String(item.lastWaterReading) : '',
+                        waterCurrReading: '',
+                        otherChargesAmount: '0.00',
+                        otherChargesDescription: '',
+                    };
+                }
+                setBulkRows(initialRows);
+            } catch (err) {
+                if (bulkPreviewReqRef.current !== reqId) return;
+                setBulkPreview(null);
+                setBulkRows({});
+                setBulkLoadError(
+                    extractApiErrorMessage(err, 'Unable to load monthly billing preview.')
+                );
+            } finally {
+                if (bulkPreviewReqRef.current === reqId) {
+                    setBulkLoading(false);
+                }
             }
-            setBulkRows(initialRows);
-        } catch (err) {
-            if (bulkPreviewReqRef.current !== reqId) return;
-            setBulkPreview(null);
-            setBulkRows({});
-            setBulkLoadError(
-                extractApiErrorMessage(err, 'Unable to load monthly billing preview.')
-            );
-        } finally {
-            if (bulkPreviewReqRef.current === reqId) {
-                setBulkLoading(false);
-            }
-        }
-    }, []);
+        },
+        [billingDefaults.electricityRate, billingDefaults.waterRate]
+    );
 
     const openBulkModal = () => {
         const month = monthFilter || getCurrentPhYearMonth();
-        const due = getDefaultDueDateForMonth(month);
+        const due = getDefaultDueDateForMonth(month, billingDefaults.billDueDay);
         setBulkMonth(month);
         setBulkDueDate(due);
+        setBulkUtilityMode('fixed');
+        setBulkElecRate(billingDefaults.electricityRate);
+        setBulkWaterRate(billingDefaults.waterRate);
         setBulkSubmitError(null);
         setBulkOpen(true);
         void fetchBulkPreview(month, due);
@@ -825,8 +940,24 @@ export function BillingPage() {
             if (!row?.selected) continue;
             selectedCount += 1;
             const r = parseMoney(row.rentAmount) ?? 0;
-            const el = parseMoney(row.electricityAmount) ?? 0;
-            const w = parseMoney(row.waterAmount) ?? 0;
+            const elCell = computeBulkUtilityCell({
+                mode: bulkUtilityMode,
+                fixedStr: row.electricityAmount,
+                prevStr: row.electricityPrevReading,
+                currStr: row.electricityCurrReading,
+                lastReading: item.lastElectricityReading,
+                rateStr: bulkElecRate,
+            });
+            const wCell = computeBulkUtilityCell({
+                mode: bulkUtilityMode,
+                fixedStr: row.waterAmount,
+                prevStr: row.waterPrevReading,
+                currStr: row.waterCurrReading,
+                lastReading: item.lastWaterReading,
+                rateStr: bulkWaterRate,
+            });
+            const el = elCell.amount ?? 0;
+            const w = wCell.amount ?? 0;
             const o = parseMoney(row.otherChargesAmount) ?? 0;
             grandTotal += Math.max(0, r) + Math.max(0, el) + Math.max(0, w) + Math.max(0, o);
         }
@@ -834,7 +965,7 @@ export function BillingPage() {
             selectedCount,
             grandTotal: Math.round(grandTotal * 100) / 100,
         };
-    }, [eligibleBulkItems, bulkRows]);
+    }, [eligibleBulkItems, bulkRows, bulkUtilityMode, bulkElecRate, bulkWaterRate]);
 
     const handleBulkSubmit = async (e) => {
         e.preventDefault();
@@ -864,25 +995,40 @@ export function BillingPage() {
             const row = bulkRows[item.tenantId];
             if (!row?.selected) continue;
             const rentAmount = parseMoney(row.rentAmount);
-            const electricityAmount = parseMoney(row.electricityAmount);
-            const waterAmount = parseMoney(row.waterAmount);
+            const elCell = computeBulkUtilityCell({
+                mode: bulkUtilityMode,
+                fixedStr: row.electricityAmount,
+                prevStr: row.electricityPrevReading,
+                currStr: row.electricityCurrReading,
+                lastReading: item.lastElectricityReading,
+                rateStr: bulkElecRate,
+            });
+            const wCell = computeBulkUtilityCell({
+                mode: bulkUtilityMode,
+                fixedStr: row.waterAmount,
+                prevStr: row.waterPrevReading,
+                currStr: row.waterCurrReading,
+                lastReading: item.lastWaterReading,
+                rateStr: bulkWaterRate,
+            });
             const otherChargesAmount = parseMoney(row.otherChargesAmount);
 
-            if (
-                rentAmount === null ||
-                rentAmount < 0 ||
-                electricityAmount === null ||
-                electricityAmount < 0 ||
-                waterAmount === null ||
-                waterAmount < 0 ||
-                otherChargesAmount === null ||
-                otherChargesAmount < 0
-            ) {
+            if (rentAmount === null || rentAmount < 0 || otherChargesAmount === null || otherChargesAmount < 0) {
                 setBulkSubmitError(
                     `Check amounts for ${item.tenantName} — all charges must be ₱0.00 or higher.`
                 );
                 return;
             }
+            if (!elCell.valid) {
+                setBulkSubmitError(`Check electricity for ${item.tenantName}: ${elCell.error}`);
+                return;
+            }
+            if (!wCell.valid) {
+                setBulkSubmitError(`Check water for ${item.tenantName}: ${wCell.error}`);
+                return;
+            }
+            const electricityAmount = elCell.amount ?? 0;
+            const waterAmount = wCell.amount ?? 0;
             const rowTotal =
                 Math.round((rentAmount + electricityAmount + waterAmount + otherChargesAmount) * 100) /
                 100;
@@ -902,7 +1048,13 @@ export function BillingPage() {
                 tenantId: item.tenantId,
                 rentAmount,
                 electricityAmount,
+                electricityPrevReading: elCell.hasMeter ? elCell.prevNum : null,
+                electricityCurrReading: elCell.hasMeter ? elCell.currNum : null,
+                electricityRate: elCell.hasMeter ? elCell.rateNum : null,
                 waterAmount,
+                waterPrevReading: wCell.hasMeter ? wCell.prevNum : null,
+                waterCurrReading: wCell.hasMeter ? wCell.currNum : null,
+                waterRate: wCell.hasMeter ? wCell.rateNum : null,
                 otherChargesAmount,
                 otherChargesDescription:
                     otherChargesAmount > 0 ? row.otherChargesDescription.trim() : null,
@@ -1517,7 +1669,10 @@ export function BillingPage() {
                                         const nextMonth = e.target.value;
                                         setBulkMonth(nextMonth);
                                         const nextDue = /^\d{4}-(0[1-9]|1[0-2])$/.test(nextMonth)
-                                            ? getDefaultDueDateForMonth(nextMonth)
+                                            ? getDefaultDueDateForMonth(
+                                                  nextMonth,
+                                                  billingDefaults.billDueDay
+                                              )
                                             : bulkDueDate;
                                         setBulkDueDate(nextDue);
                                         if (/^\d{4}-(0[1-9]|1[0-2])$/.test(nextMonth)) {
@@ -1580,7 +1735,106 @@ export function BillingPage() {
                                     <strong>{bulkPreview.skippedCount}</strong> skipped for{' '}
                                     {formatBillingMonth(bulkPreview.billingMonth)}
                                 </p>
+                                {isLandlord && (
+                                    <Link to="/settings" className="text-xs">
+                                        Configure default rates in Settings
+                                    </Link>
+                                )}
                             </div>
+
+                            {(bulkPreview.items ?? []).length > 0 && (
+                                <div className="bulk-mode-bar">
+                                    <div>
+                                        <div
+                                            className="text-xs text-muted"
+                                            style={{ fontWeight: 600, marginBlockEnd: '4px' }}
+                                        >
+                                            Utilities calculation
+                                        </div>
+                                        <div
+                                            className="bulk-mode-toggle"
+                                            role="group"
+                                            aria-label="Utilities calculation mode"
+                                        >
+                                            <button
+                                                type="button"
+                                                className={`btn btn-sm ${
+                                                    bulkUtilityMode === 'fixed'
+                                                        ? 'btn-primary'
+                                                        : 'btn-secondary'
+                                                }`}
+                                                aria-pressed={bulkUtilityMode === 'fixed'}
+                                                onClick={() => {
+                                                    setBulkUtilityMode('fixed');
+                                                    setBulkSubmitError(null);
+                                                }}
+                                                disabled={savingBulk}
+                                            >
+                                                Fixed amounts
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className={`btn btn-sm ${
+                                                    bulkUtilityMode === 'meter'
+                                                        ? 'btn-primary'
+                                                        : 'btn-secondary'
+                                                }`}
+                                                aria-pressed={bulkUtilityMode === 'meter'}
+                                                onClick={() => {
+                                                    setBulkUtilityMode('meter');
+                                                    setBulkSubmitError(null);
+                                                }}
+                                                disabled={savingBulk}
+                                            >
+                                                Meter readings
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    {bulkUtilityMode === 'meter' && (
+                                        <div className="bulk-rates-bar">
+                                            <div className="bulk-rate-field">
+                                                <label htmlFor={bulkElecRateId}>
+                                                    Electric rate (₱/kWh)
+                                                </label>
+                                                <input
+                                                    id={bulkElecRateId}
+                                                    type="number"
+                                                    inputMode="decimal"
+                                                    step="0.0001"
+                                                    min="0.01"
+                                                    className="bulk-bill-input"
+                                                    value={bulkElecRate}
+                                                    onChange={(e) => {
+                                                        setBulkElecRate(e.target.value);
+                                                        setBulkSubmitError(null);
+                                                    }}
+                                                    disabled={savingBulk}
+                                                />
+                                            </div>
+                                            <div className="bulk-rate-field">
+                                                <label htmlFor={bulkWaterRateId}>
+                                                    Water rate (₱/m³)
+                                                </label>
+                                                <input
+                                                    id={bulkWaterRateId}
+                                                    type="number"
+                                                    inputMode="decimal"
+                                                    step="0.0001"
+                                                    min="0.01"
+                                                    className="bulk-bill-input"
+                                                    value={bulkWaterRate}
+                                                    onChange={(e) => {
+                                                        setBulkWaterRate(e.target.value);
+                                                        setBulkSubmitError(null);
+                                                    }}
+                                                    disabled={savingBulk}
+                                                />
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
 
                             {(bulkPreview.items ?? []).length === 0 ? (
                                 <EmptyState
@@ -1614,10 +1868,14 @@ export function BillingPage() {
                                                 Rent (₱)
                                             </th>
                                             <th scope="col" className="col-num">
-                                                Electric (₱)
+                                                {bulkUtilityMode === 'meter'
+                                                    ? 'Electricity (kWh)'
+                                                    : 'Electric (₱)'}
                                             </th>
                                             <th scope="col" className="col-num">
-                                                Water (₱)
+                                                {bulkUtilityMode === 'meter'
+                                                    ? 'Water (m³)'
+                                                    : 'Water (₱)'}
                                             </th>
                                             <th scope="col" className="col-num">
                                                 Other (₱)
@@ -1633,10 +1891,30 @@ export function BillingPage() {
                                                 selected: false,
                                                 rentAmount: toMoneyInput(item.suggestedRent ?? 0),
                                                 electricityAmount: '0.00',
+                                                electricityPrevReading: '',
+                                                electricityCurrReading: '',
                                                 waterAmount: '0.00',
+                                                waterPrevReading: '',
+                                                waterCurrReading: '',
                                                 otherChargesAmount: '0.00',
                                                 otherChargesDescription: '',
                                             };
+                                            const elCell = computeBulkUtilityCell({
+                                                mode: bulkUtilityMode,
+                                                fixedStr: row.electricityAmount,
+                                                prevStr: row.electricityPrevReading,
+                                                currStr: row.electricityCurrReading,
+                                                lastReading: item.lastElectricityReading,
+                                                rateStr: bulkElecRate,
+                                            });
+                                            const wCell = computeBulkUtilityCell({
+                                                mode: bulkUtilityMode,
+                                                fixedStr: row.waterAmount,
+                                                prevStr: row.waterPrevReading,
+                                                currStr: row.waterCurrReading,
+                                                lastReading: item.lastWaterReading,
+                                                rateStr: bulkWaterRate,
+                                            });
                                             const rowOther =
                                                 parseMoney(row.otherChargesAmount) ?? 0;
                                             const rowTotal = item.eligible
@@ -1644,9 +1922,8 @@ export function BillingPage() {
                                                       0,
                                                       Math.round(
                                                           ((parseMoney(row.rentAmount) ?? 0) +
-                                                              (parseMoney(row.electricityAmount) ??
-                                                                  0) +
-                                                              (parseMoney(row.waterAmount) ?? 0) +
+                                                              (elCell.amount ?? 0) +
+                                                              (wCell.amount ?? 0) +
                                                               rowOther) *
                                                               100
                                                       ) / 100
@@ -1728,8 +2005,17 @@ export function BillingPage() {
                                                             <span className="text-muted">—</span>
                                                         )}
                                                     </td>
-                                                    <td data-label="Electric (₱)" className="col-num">
-                                                        {item.eligible ? (
+                                                    <td
+                                                        data-label={
+                                                            bulkUtilityMode === 'meter'
+                                                                ? 'Electricity (kWh)'
+                                                                : 'Electric (₱)'
+                                                        }
+                                                        className="col-num"
+                                                    >
+                                                        {!item.eligible ? (
+                                                            <span className="text-muted">—</span>
+                                                        ) : bulkUtilityMode === 'fixed' ? (
                                                             <input
                                                                 type="number"
                                                                 inputMode="decimal"
@@ -1747,11 +2033,102 @@ export function BillingPage() {
                                                                 disabled={rowDisabled}
                                                             />
                                                         ) : (
-                                                            <span className="text-muted">—</span>
+                                                            <div className="bulk-meter-cell">
+                                                                <div className="bulk-meter-inputs">
+                                                                    <div className="bulk-meter-pair">
+                                                                        <span className="bulk-meter-pair-label">
+                                                                            Prev
+                                                                        </span>
+                                                                        <input
+                                                                            type="number"
+                                                                            inputMode="decimal"
+                                                                            step="0.01"
+                                                                            min="0"
+                                                                            className="bulk-bill-input bulk-meter-input"
+                                                                            placeholder="0.00"
+                                                                            aria-label={`Previous electricity reading for ${item.tenantName}`}
+                                                                            value={
+                                                                                row.electricityPrevReading
+                                                                            }
+                                                                            onChange={(e) =>
+                                                                                updateBulkRow(
+                                                                                    item.tenantId,
+                                                                                    {
+                                                                                        electricityPrevReading:
+                                                                                            e.target
+                                                                                                .value,
+                                                                                    }
+                                                                                )
+                                                                            }
+                                                                            disabled={rowDisabled}
+                                                                        />
+                                                                    </div>
+                                                                    <div className="bulk-meter-pair">
+                                                                        <span className="bulk-meter-pair-label">
+                                                                            Curr
+                                                                        </span>
+                                                                        <input
+                                                                            type="number"
+                                                                            inputMode="decimal"
+                                                                            step="0.01"
+                                                                            min="0"
+                                                                            className="bulk-bill-input bulk-meter-input"
+                                                                            placeholder="Curr"
+                                                                            aria-label={`Current electricity reading for ${item.tenantName}`}
+                                                                            value={
+                                                                                row.electricityCurrReading
+                                                                            }
+                                                                            onChange={(e) =>
+                                                                                updateBulkRow(
+                                                                                    item.tenantId,
+                                                                                    {
+                                                                                        electricityCurrReading:
+                                                                                            e.target
+                                                                                                .value,
+                                                                                    }
+                                                                                )
+                                                                            }
+                                                                            disabled={rowDisabled}
+                                                                        />
+                                                                    </div>
+                                                                </div>
+                                                                {!elCell.valid ? (
+                                                                    <span className="bulk-meter-calc bulk-meter-calc--error">
+                                                                        {elCell.error}
+                                                                    </span>
+                                                                ) : elCell.hasMeter ? (
+                                                                    <span className="bulk-meter-calc">
+                                                                        {elCell.consumption.toFixed(
+                                                                            2
+                                                                        )}{' '}
+                                                                        kWh ·{' '}
+                                                                        <strong>
+                                                                            <PesoAmount
+                                                                                amount={
+                                                                                    elCell.amount
+                                                                                }
+                                                                            />
+                                                                        </strong>
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className="bulk-meter-calc">
+                                                                        ₱0.00
+                                                                    </span>
+                                                                )}
+                                                            </div>
                                                         )}
                                                     </td>
-                                                    <td data-label="Water (₱)" className="col-num">
-                                                        {item.eligible ? (
+                                                    <td
+                                                        data-label={
+                                                            bulkUtilityMode === 'meter'
+                                                                ? 'Water (m³)'
+                                                                : 'Water (₱)'
+                                                        }
+                                                        className="col-num"
+                                                    >
+                                                        {!item.eligible ? (
+                                                            <span className="text-muted">—</span>
+                                                        ) : bulkUtilityMode === 'fixed' ? (
                                                             <input
                                                                 type="number"
                                                                 inputMode="decimal"
@@ -1768,7 +2145,89 @@ export function BillingPage() {
                                                                 disabled={rowDisabled}
                                                             />
                                                         ) : (
-                                                            <span className="text-muted">—</span>
+                                                            <div className="bulk-meter-cell">
+                                                                <div className="bulk-meter-inputs">
+                                                                    <div className="bulk-meter-pair">
+                                                                        <span className="bulk-meter-pair-label">
+                                                                            Prev
+                                                                        </span>
+                                                                        <input
+                                                                            type="number"
+                                                                            inputMode="decimal"
+                                                                            step="0.01"
+                                                                            min="0"
+                                                                            className="bulk-bill-input bulk-meter-input"
+                                                                            placeholder="0.00"
+                                                                            aria-label={`Previous water reading for ${item.tenantName}`}
+                                                                            value={
+                                                                                row.waterPrevReading
+                                                                            }
+                                                                            onChange={(e) =>
+                                                                                updateBulkRow(
+                                                                                    item.tenantId,
+                                                                                    {
+                                                                                        waterPrevReading:
+                                                                                            e.target
+                                                                                                .value,
+                                                                                    }
+                                                                                )
+                                                                            }
+                                                                            disabled={rowDisabled}
+                                                                        />
+                                                                    </div>
+                                                                    <div className="bulk-meter-pair">
+                                                                        <span className="bulk-meter-pair-label">
+                                                                            Curr
+                                                                        </span>
+                                                                        <input
+                                                                            type="number"
+                                                                            inputMode="decimal"
+                                                                            step="0.01"
+                                                                            min="0"
+                                                                            className="bulk-bill-input bulk-meter-input"
+                                                                            placeholder="Curr"
+                                                                            aria-label={`Current water reading for ${item.tenantName}`}
+                                                                            value={
+                                                                                row.waterCurrReading
+                                                                            }
+                                                                            onChange={(e) =>
+                                                                                updateBulkRow(
+                                                                                    item.tenantId,
+                                                                                    {
+                                                                                        waterCurrReading:
+                                                                                            e.target
+                                                                                                .value,
+                                                                                    }
+                                                                                )
+                                                                            }
+                                                                            disabled={rowDisabled}
+                                                                        />
+                                                                    </div>
+                                                                </div>
+                                                                {!wCell.valid ? (
+                                                                    <span className="bulk-meter-calc bulk-meter-calc--error">
+                                                                        {wCell.error}
+                                                                    </span>
+                                                                ) : wCell.hasMeter ? (
+                                                                    <span className="bulk-meter-calc">
+                                                                        {wCell.consumption.toFixed(
+                                                                            2
+                                                                        )}{' '}
+                                                                        m³ ·{' '}
+                                                                        <strong>
+                                                                            <PesoAmount
+                                                                                amount={
+                                                                                    wCell.amount
+                                                                                }
+                                                                            />
+                                                                        </strong>
+                                                                    </span>
+                                                                ) : (
+                                                                    <span className="bulk-meter-calc">
+                                                                        ₱0.00
+                                                                    </span>
+                                                                )}
+                                                            </div>
                                                         )}
                                                     </td>
                                                     <td data-label="Other (₱)" className="col-num">
@@ -2032,7 +2491,10 @@ export function BillingPage() {
                                                 ...prev,
                                                 billingMonth: nextMonth,
                                                 dueDate: /^\d{4}-(0[1-9]|1[0-2])$/.test(nextMonth)
-                                                    ? getDefaultDueDateForMonth(nextMonth)
+                                                    ? getDefaultDueDateForMonth(
+                                                          nextMonth,
+                                                          billingDefaults.billDueDay
+                                                      )
                                                     : prev.dueDate,
                                             }));
                                             setBillTouched((t) => ({ ...t, billingMonth: true }));
@@ -2602,8 +3064,8 @@ export function BillingPage() {
                             required={otherAmountNumeric > 0}
                             hint={
                                 otherAmountNumeric > 0
-                                    ? 'Required because other charges are above ₱0.00'
-                                    : 'Optional unless other charges are added'
+                                    ? 'Required when > ₱0.00'
+                                    : 'Optional'
                             }
                             error={visibleBillError('otherChargesDescription')}
                         >
@@ -2612,7 +3074,7 @@ export function BillingPage() {
                                     {...fieldProps}
                                     type="text"
                                     className="form-input"
-                                    placeholder="e.g., Wi-Fi share, replacement key"
+                                    placeholder="e.g. Wi-Fi share, replacement key"
                                     value={billForm.otherChargesDescription}
                                     onChange={(e) => {
                                         setBillForm((prev) => ({
@@ -2634,7 +3096,7 @@ export function BillingPage() {
                     <FormField
                         id={formNotesId}
                         label="Notes"
-                        hint="Optional internal notes for this bill"
+                        hint="Optional internal note"
                         error={visibleBillError('notes')}
                     >
                         {(fieldProps) => (
@@ -3154,14 +3616,14 @@ export function BillingPage() {
                                 id={voidHandlingId}
                                 label="How was the already-paid amount handled?"
                                 required
-                                hint={`Required because ${formatPeso(voidTarget.paidAmount)} was already paid.`}
+                                    hint={`Required (${formatPeso(voidTarget.paidAmount)} already paid)`}
                                 error={voidNoteError}
                             >
                                 {(fieldProps) => (
                                     <textarea
                                         {...fieldProps}
                                         className="form-textarea"
-                                        placeholder="e.g., Refunded in cash to tenant, or applied as credit to next month"
+                                        placeholder="e.g. Refunded cash or credited next month"
                                         value={voidHandlingNote}
                                         onChange={(e) => {
                                             setVoidHandlingNote(e.target.value);

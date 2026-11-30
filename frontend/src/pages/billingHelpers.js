@@ -4,21 +4,22 @@ export { getCurrentPhYearMonth };
 export function formatBillingMonth(billingMonth, short = false) {
     return formatPhYearMonth(billingMonth, short);
 }
-export function getDefaultDueDateForMonth(billingMonth) {
+export function getDefaultDueDateForMonth(billingMonth, defaultDueDay = 5) {
     const match = /^(\d{4})-(\d{2})$/.exec(billingMonth.trim());
     if (!match)
         return getTodayPhIso();
     const year = Number(match[1]);
     const month = Number(match[2]);
-    // Default to the 5th of the billing month, or today if the 5th is already in the past for the current month
-    const fifth = `${match[1]}-${match[2]}-05`;
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const rawDay = Math.trunc(Number(defaultDueDay) || 5);
+    const clampedDay = Math.min(Math.max(1, rawDay), lastDay);
+    const targetDate = `${match[1]}-${match[2]}-${String(clampedDay).padStart(2, '0')}`;
     const today = getTodayPhIso();
-    if (billingMonth === today.slice(0, 7) && today > fifth) {
+    if (billingMonth === today.slice(0, 7) && today > targetDate) {
         // Use end of month so newly created mid-month bills are not immediately overdue
-        const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
         return `${match[1]}-${match[2]}-${String(lastDay).padStart(2, '0')}`;
     }
-    return fifth;
+    return targetDate;
 }
 export function getMaxDueDateForMonth(billingMonth) {
     const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec((billingMonth ?? '').trim());
@@ -103,66 +104,42 @@ export function validatePaymentReference(method, raw) {
     if (method === 'CASH') {
         return { valid: true, normalized: '', error: undefined };
     }
-    const trimmed = (raw ?? '').trim();
-    if (!trimmed) {
+    const compact = (raw ?? '').replace(/\s+/g, '');
+    if (!compact) {
         return {
             valid: false,
             normalized: '',
             error: `Reference number is required for ${formatPaymentMethod(method)}.`,
         };
     }
-    if (trimmed.length > 120) {
+    if ((raw ?? '').trim().length > 120) {
         return {
             valid: false,
-            normalized: normalizePaymentReference(trimmed),
+            normalized: normalizePaymentReference(compact),
             error: 'Reference number must not exceed 120 characters.',
         };
     }
-    const normalized = normalizePaymentReference(trimmed);
-    if (method === 'GCASH') {
-        if (!/^[0-9\s-]+$/.test(trimmed)) {
-            return {
-                valid: false,
-                normalized,
-                error: 'GCash reference number must contain digits only (9 to 13 digits, e.g., 1028 4931 0742 5).',
-            };
-        }
-        if (!/^\d{9,13}$/.test(normalized)) {
-            return {
-                valid: false,
-                normalized,
-                error: 'GCash reference number must be 9 to 13 digits.',
-            };
-        }
-        if (isFakePaymentReference(normalized)) {
-            return {
-                valid: false,
-                normalized,
-                error: 'GCash reference number looks like a placeholder or sequential number.',
-            };
-        }
-        return { valid: true, normalized, error: undefined };
-    }
-    // BANK_TRANSFER
-    if (!/^[A-Za-z0-9\s-]+$/.test(trimmed)) {
+    const normalized = normalizePaymentReference(compact);
+    const methodLabel = formatPaymentMethod(method);
+    if (!/^[A-Za-z0-9-]+$/.test(compact)) {
         return {
             valid: false,
             normalized,
-            error: 'Bank transfer reference number may only contain letters, digits, spaces, and hyphens.',
+            error: `${methodLabel} reference number may only contain letters, digits, and hyphens.`,
         };
     }
-    if (!/^[A-Z0-9]{6,30}$/.test(normalized) || !/\d/.test(normalized)) {
+    if (!/^[A-Z0-9]{9,35}$/.test(normalized) || !/\d/.test(normalized)) {
         return {
             valid: false,
             normalized,
-            error: 'Bank transfer reference number must be 6 to 30 letters and digits and include at least one digit.',
+            error: `${methodLabel} reference or InstaPay/PESONet trace number must be 9 to 35 letters and digits with at least one digit.`,
         };
     }
     if (isFakePaymentReference(normalized)) {
         return {
             valid: false,
             normalized,
-            error: 'Bank transfer reference number looks like a placeholder or repeated pattern.',
+            error: `${methodLabel} reference number looks like a placeholder or repeated pattern.`,
         };
     }
     return { valid: true, normalized, error: undefined };
@@ -250,7 +227,7 @@ export function computeMeterAmount(prevStr, currStr, rateStr) {
     const pTrim = (prevStr ?? '').trim();
     const cTrim = (currStr ?? '').trim();
     const rTrim = (rateStr ?? '').trim();
-    if (!pTrim && !cTrim && !rTrim) {
+    if (!pTrim && !cTrim) {
         return { filled: false, valid: true, consumption: 0, amount: 0, error: undefined };
     }
     if (!pTrim || !cTrim || !rTrim) {
