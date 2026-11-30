@@ -10,11 +10,10 @@ import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
+import com.rizwill.rizwill_apartelle.Common.AuditMapBuilder;
 import com.rizwill.rizwill_apartelle.Entity.AuditAction;
 import com.rizwill.rizwill_apartelle.Entity.AuditEntityType;
 import com.rizwill.rizwill_apartelle.Common.BusinessRuleException;
@@ -23,6 +22,7 @@ import com.rizwill.rizwill_apartelle.Common.NameNormalizer;
 import com.rizwill.rizwill_apartelle.Common.PageResponse;
 import com.rizwill.rizwill_apartelle.Common.PhoneNormalizer;
 import com.rizwill.rizwill_apartelle.Common.ResourceNotFoundException;
+import com.rizwill.rizwill_apartelle.Common.SpecUtils;
 import com.rizwill.rizwill_apartelle.Dto.CancelRepairRequest;
 import com.rizwill.rizwill_apartelle.Dto.CompleteRepairRequest;
 import com.rizwill.rizwill_apartelle.Dto.CreateRepairRequest;
@@ -41,6 +41,8 @@ import com.rizwill.rizwill_apartelle.Entity.User;
 import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -55,6 +57,8 @@ import com.rizwill.rizwill_apartelle.Entity.RepairStatus;
 
 @Service
 public class RepairService {
+
+	private static final Logger log = LoggerFactory.getLogger(RepairService.class);
 
 	public static final BigDecimal MAX_REPAIR_COST = new BigDecimal("1000000.00");
 	private static final BigDecimal DEFAULT_CARETAKER_OVERRUN_PERCENT = new BigDecimal("20.00");
@@ -97,38 +101,26 @@ public class RepairService {
 			String search,
 			Pageable pageable
 	) {
+		SpecUtils.validateDateRange(dateFrom, dateTo, "End date cannot be earlier than start date.");
 		Specification<RepairRequest> spec = (root, query, cb) -> {
 			List<Predicate> predicates = new ArrayList<>();
-			if (status != null) {
-				predicates.add(cb.equal(root.get("status"), status));
-			}
-			if (roomId != null) {
-				predicates.add(cb.equal(root.get("room").get("id"), roomId));
-			}
-			if (priority != null) {
-				predicates.add(cb.equal(root.get("priority"), priority));
-			}
-			if (category != null) {
-				predicates.add(cb.equal(root.get("category"), category));
-			}
-			if (dateFrom != null) {
-				predicates.add(cb.greaterThanOrEqualTo(root.get("reportedDate"), dateFrom));
-			}
-			if (dateTo != null) {
-				predicates.add(cb.lessThanOrEqualTo(root.get("reportedDate"), dateTo));
-			}
+			SpecUtils.addEqualIfPresent(predicates, cb, root.get("status"), status);
+			SpecUtils.addEqualIfPresent(predicates, cb, root.get("room").get("id"), roomId);
+			SpecUtils.addEqualIfPresent(predicates, cb, root.get("priority"), priority);
+			SpecUtils.addEqualIfPresent(predicates, cb, root.get("category"), category);
+			SpecUtils.addLocalDateRange(predicates, cb, root.get("reportedDate"), dateFrom, dateTo);
 			if (search != null && !search.isBlank()) {
-				String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
 				Join<RepairRequest, Room> roomJoin = root.join("room", JoinType.INNER);
 				Join<RepairRequest, User> reportedByJoin = root.join("reportedBy", JoinType.LEFT);
-				predicates.add(cb.or(
-						cb.like(cb.lower(root.get("description")), pattern),
-						cb.like(cb.lower(roomJoin.get("roomNumber")), pattern),
-						cb.like(cb.lower(root.get("repairerName")), pattern),
-						cb.like(cb.lower(reportedByJoin.get("fullName")), pattern)
-				));
+				SpecUtils.addLikeAny(
+						predicates, cb, search,
+						root.get("description"),
+						roomJoin.get("roomNumber"),
+						root.get("repairerName"),
+						reportedByJoin.get("fullName")
+				);
 			}
-			return cb.and(predicates.toArray(new Predicate[0]));
+			return SpecUtils.toPredicate(cb, predicates);
 		};
 
 		Page<RepairRequest> page = repairRepository.findAll(spec, pageable);
@@ -200,8 +192,7 @@ public class RepairService {
 		validateReportedDate(reportedDate, today);
 
 		// Vacant (AVAILABLE) and UNAVAILABLE rooms are allowed.
-		Room room = roomRepository.findById(request.roomId())
-				.orElseThrow(() -> new ResourceNotFoundException("Room", request.roomId()));
+		Room room = ResourceNotFoundException.requireFound(roomRepository.findByIdForUpdate(request.roomId()), "Room", request.roomId());
 
 		ensureNoDuplicateOpenCategory(room, request.category(), null);
 
@@ -276,7 +267,8 @@ public class RepairService {
 	@Transactional
 	public RepairDto updateRepair(Long id, UpdateRepairRequest request, User actor) {
 		User effectiveActor = resolveActor(actor);
-		RepairRequest repair = findOrThrow(id);
+		RepairRequest repair = findOrThrowForUpdate(id);
+		requireCanModifyRepair(repair, effectiveActor);
 
 		if (repair.getStatus() != RepairStatus.PENDING_APPROVAL) {
 			throw BusinessRuleException.unprocessable(
@@ -296,8 +288,7 @@ public class RepairService {
 		LocalDate reportedDate = request.reportedDate() != null ? request.reportedDate() : repair.getReportedDate();
 		validateReportedDate(reportedDate, today);
 
-		Room targetRoom = roomRepository.findById(request.roomId())
-				.orElseThrow(() -> new ResourceNotFoundException("Room", request.roomId()));
+		Room targetRoom = ResourceNotFoundException.requireFound(roomRepository.findByIdForUpdate(request.roomId()), "Room", request.roomId());
 
 		ensureNoDuplicateOpenCategory(targetRoom, request.category(), repair.getId());
 
@@ -353,7 +344,8 @@ public class RepairService {
 	@Transactional
 	public RepairDto resubmitRepair(Long id, ResubmitRepairRequest request, User actor) {
 		User effectiveActor = resolveActor(actor);
-		RepairRequest repair = findOrThrow(id);
+		RepairRequest repair = findOrThrowForUpdate(id);
+		requireCanModifyRepair(repair, effectiveActor);
 
 		if (repair.getStatus() != RepairStatus.REJECTED) {
 			throw BusinessRuleException.unprocessable(
@@ -362,10 +354,12 @@ public class RepairService {
 			);
 		}
 
-		Room targetRoom = (request != null && request.roomId() != null)
-				? roomRepository.findById(request.roomId())
-						.orElseThrow(() -> new ResourceNotFoundException("Room", request.roomId()))
-				: repair.getRoom();
+		Long targetRoomId = (request != null && request.roomId() != null)
+				? request.roomId()
+				: repair.getRoom().getId();
+		Room targetRoom = ResourceNotFoundException.requireFound(
+				roomRepository.findByIdForUpdate(targetRoomId), "Room", targetRoomId
+		);
 
 		RepairCategory targetCategory = (request != null && request.category() != null)
 				? request.category()
@@ -425,29 +419,11 @@ public class RepairService {
 				targetCategory
 		));
 
-		BigDecimal autoApproveLimit = MoneyUtils.scale(appSettingService.getRepairAutoApproveLimit());
-		if (estimatedCost.compareTo(autoApproveLimit) <= 0) {
-			repair.setStatus(RepairStatus.APPROVED);
-			repair.setAutoApproved(true);
-			repair.setApprovedBy(null);
-			repair.setApprovedAt(nowLocal);
-			history.add(historyEntry(
-					"AUTO_APPROVED",
-					nowLocal,
-					effectiveActor,
-					"Auto-approved on resubmission (estimated cost " + MoneyUtils.formatPeso(estimatedCost)
-							+ " is within the " + MoneyUtils.formatPeso(autoApproveLimit) + " limit).",
-					estimatedCost,
-					null,
-					targetPriority,
-					targetCategory
-			));
-		} else {
-			repair.setStatus(RepairStatus.PENDING_APPROVAL);
-			repair.setAutoApproved(false);
-			repair.setApprovedBy(null);
-			repair.setApprovedAt(null);
-		}
+		// Resubmitted rejected repairs always require Landlord review rather than auto-approval
+		repair.setStatus(RepairStatus.PENDING_APPROVAL);
+		repair.setAutoApproved(false);
+		repair.setApprovedBy(null);
+		repair.setApprovedAt(null);
 
 		repair.setHistoryJson(serializeHistory(history));
 		RepairRequest saved = repairRepository.save(repair);
@@ -457,7 +433,7 @@ public class RepairService {
 	@Transactional
 	public RepairDto approveRepair(Long id, User actor) {
 		User effectiveActor = requireLandlord(resolveActor(actor));
-		RepairRequest repair = findOrThrow(id);
+		RepairRequest repair = findOrThrowForUpdate(id);
 
 		if (repair.getStatus() != RepairStatus.PENDING_APPROVAL) {
 			throw BusinessRuleException.unprocessable(
@@ -525,7 +501,7 @@ public class RepairService {
 			);
 		}
 
-		RepairRequest repair = findOrThrow(id);
+		RepairRequest repair = findOrThrowForUpdate(id);
 		if (repair.getStatus() != RepairStatus.PENDING_APPROVAL) {
 			throw BusinessRuleException.unprocessable(
 					"INVALID_REPAIR_STATUS",
@@ -592,7 +568,7 @@ public class RepairService {
 			);
 		}
 
-		RepairRequest repair = findOrThrow(id);
+		RepairRequest repair = findOrThrowForUpdate(id);
 		if (repair.getStatus() != RepairStatus.APPROVED && repair.getStatus() != RepairStatus.IN_PROGRESS) {
 			throw BusinessRuleException.unprocessable(
 					"INVALID_REPAIR_STATUS",
@@ -639,7 +615,7 @@ public class RepairService {
 	@Transactional
 	public void deleteRepair(Long id, User actor) {
 		User effectiveActor = requireLandlord(resolveActor(actor));
-		RepairRequest repair = findOrThrow(id);
+		RepairRequest repair = findOrThrowForUpdate(id);
 
 		if (repair.getStatus() != RepairStatus.PENDING_APPROVAL) {
 			throw BusinessRuleException.unprocessable(
@@ -668,7 +644,7 @@ public class RepairService {
 	@Transactional
 	public RepairDto dispatchRepair(Long id, DispatchRepairRequest request, User actor) {
 		User effectiveActor = resolveActor(actor);
-		RepairRequest repair = findOrThrow(id);
+		RepairRequest repair = findOrThrowForUpdate(id);
 
 		if (repair.getStatus() != RepairStatus.APPROVED) {
 			throw BusinessRuleException.unprocessable(
@@ -727,7 +703,7 @@ public class RepairService {
 	@Transactional
 	public RepairDto completeRepair(Long id, CompleteRepairRequest request, User actor) {
 		User effectiveActor = resolveActor(actor);
-		RepairRequest repair = findOrThrow(id);
+		RepairRequest repair = findOrThrowForUpdate(id);
 
 		if (repair.getStatus() != RepairStatus.IN_PROGRESS) {
 			throw BusinessRuleException.unprocessable(
@@ -806,8 +782,24 @@ public class RepairService {
 	}
 
 	private RepairRequest findOrThrow(Long id) {
-		return repairRepository.findById(id)
-				.orElseThrow(() -> new ResourceNotFoundException("Repair request", id));
+		return ResourceNotFoundException.requireFound(repairRepository.findById(id), "Repair request", id);
+	}
+
+	private RepairRequest findOrThrowForUpdate(Long id) {
+		return ResourceNotFoundException.requireFound(repairRepository.findByIdForUpdate(id), "Repair request", id);
+	}
+
+	private void requireCanModifyRepair(RepairRequest repair, User actor) {
+		if (actor.getRole() == Role.LANDLORD) {
+			return;
+		}
+		User reporter = repair.getReportedBy();
+		if (reporter == null || !reporter.getId().equals(actor.getId())) {
+			throw BusinessRuleException.forbidden(
+					"FORBIDDEN",
+					"Only the Landlord or the user who reported this repair can modify it."
+			);
+		}
 	}
 
 	private User resolveActor(User actor) {
@@ -953,6 +945,7 @@ public class RepairService {
 			RepairHistoryEntry[] entries = objectMapper.readValue(historyJson, RepairHistoryEntry[].class);
 			return entries != null ? new ArrayList<>(Arrays.asList(entries)) : new ArrayList<>();
 		} catch (RuntimeException ex) {
+			log.warn("Failed to parse repair history JSON; starting with empty history list: {}", ex.getMessage());
 			return new ArrayList<>();
 		}
 	}
@@ -966,24 +959,24 @@ public class RepairService {
 	}
 
 	private Map<String, Object> snapshot(RepairRequest repair) {
-		Map<String, Object> map = new LinkedHashMap<>();
-		map.put("id", repair.getId());
-		map.put("roomId", repair.getRoom() != null ? repair.getRoom().getId() : null);
-		map.put("roomNumber", repair.getRoom() != null ? repair.getRoom().getRoomNumber() : null);
-		map.put("category", repair.getCategory() != null ? repair.getCategory().name() : null);
-		map.put("description", repair.getDescription());
-		map.put("priority", repair.getPriority() != null ? repair.getPriority().name() : null);
-		map.put("estimatedCost", repair.getEstimatedCost());
-		map.put("actualCost", repair.getActualCost());
-		map.put("status", repair.getStatus() != null ? repair.getStatus().name() : null);
-		map.put("reportedDate", repair.getReportedDate() != null ? repair.getReportedDate().toString() : null);
-		map.put("autoApproved", repair.isAutoApproved());
-		map.put("rejectionReason", repair.getRejectionReason());
-		map.put("cancelReason", repair.getCancelReason());
-		map.put("repairerName", repair.getRepairerName());
-		map.put("repairerContact", repair.getRepairerContact());
-		map.put("resolvedDate", repair.getResolvedDate() != null ? repair.getResolvedDate().toString() : null);
-		map.put("resubmissionCount", repair.getResubmissionCount());
-		return map;
+		return AuditMapBuilder.of()
+				.put("id", repair.getId())
+				.put("roomId", repair.getRoom() != null ? repair.getRoom().getId() : null)
+				.put("roomNumber", repair.getRoom() != null ? repair.getRoom().getRoomNumber() : null)
+				.put("category", repair.getCategory() != null ? repair.getCategory().name() : null)
+				.put("description", repair.getDescription())
+				.put("priority", repair.getPriority() != null ? repair.getPriority().name() : null)
+				.put("estimatedCost", repair.getEstimatedCost())
+				.put("actualCost", repair.getActualCost())
+				.put("status", repair.getStatus() != null ? repair.getStatus().name() : null)
+				.put("reportedDate", repair.getReportedDate() != null ? repair.getReportedDate().toString() : null)
+				.put("autoApproved", repair.isAutoApproved())
+				.put("rejectionReason", repair.getRejectionReason())
+				.put("cancelReason", repair.getCancelReason())
+				.put("repairerName", repair.getRepairerName())
+				.put("repairerContact", repair.getRepairerContact())
+				.put("resolvedDate", repair.getResolvedDate() != null ? repair.getResolvedDate().toString() : null)
+				.put("resubmissionCount", repair.getResubmissionCount())
+				.build();
 	}
 }

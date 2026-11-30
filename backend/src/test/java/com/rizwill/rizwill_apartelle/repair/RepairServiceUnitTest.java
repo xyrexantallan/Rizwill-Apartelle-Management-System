@@ -109,7 +109,7 @@ class RepairServiceUnitTest {
 
 	@Test
 	void createAutoApprovesAtExactThresholdAndQueuesAboveThreshold() {
-		when(roomRepository.findById(10L)).thenReturn(Optional.of(vacantRoom));
+		when(roomRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(vacantRoom));
 		when(repairRepository.existsByRoomIdAndCategoryAndStatusIn(eq(10L), any(), eq(RepairStatus.OPEN_STATUSES)))
 				.thenReturn(false);
 		when(appSettingService.getRepairAutoApproveLimit()).thenReturn(new BigDecimal("500.00"));
@@ -146,8 +146,8 @@ class RepairServiceUnitTest {
 	@Test
 	void updatePendingRepairReChecksAutoApproveLimit() {
 		RepairRequest existing = buildRepair(50L, RepairStatus.PENDING_APPROVAL, new BigDecimal("850.00"), FIXED_TODAY);
-		when(repairRepository.findById(50L)).thenReturn(Optional.of(existing));
-		when(roomRepository.findById(10L)).thenReturn(Optional.of(vacantRoom));
+		when(repairRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(existing));
+		when(roomRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(vacantRoom));
 		when(repairRepository.existsByRoomIdAndCategoryAndStatusInAndIdNot(
 				10L, RepairCategory.PLUMBING, RepairStatus.OPEN_STATUSES, 50L)).thenReturn(false);
 		when(appSettingService.getRepairAutoApproveLimit()).thenReturn(new BigDecimal("500.00"));
@@ -168,7 +168,7 @@ class RepairServiceUnitTest {
 	@Test
 	void caretakerOverrunAboveTwentyPercentDeniedButExactTwentyPercentAndLandlordAllowed() {
 		RepairRequest inProgress = buildRepair(60L, RepairStatus.IN_PROGRESS, new BigDecimal("1000.00"), FIXED_TODAY.minusDays(2));
-		when(repairRepository.findById(60L)).thenReturn(Optional.of(inProgress));
+		when(repairRepository.findByIdForUpdate(60L)).thenReturn(Optional.of(inProgress));
 		when(repairRepository.save(any(RepairRequest.class))).thenAnswer(inv -> inv.getArgument(0));
 
 		// Caretaker at 1200.01 (> 20% over 1000.00) -> DENIED 403
@@ -197,7 +197,7 @@ class RepairServiceUnitTest {
 
 		// Landlord at 1500.00 (+50% over 1000.00) -> ALLOWED
 		RepairRequest anotherInProgress = buildRepair(61L, RepairStatus.IN_PROGRESS, new BigDecimal("1000.00"), FIXED_TODAY.minusDays(1));
-		when(repairRepository.findById(61L)).thenReturn(Optional.of(anotherInProgress));
+		when(repairRepository.findByIdForUpdate(61L)).thenReturn(Optional.of(anotherInProgress));
 
 		RepairDto doneByLandlord = repairService.completeRepair(
 				61L,
@@ -212,7 +212,7 @@ class RepairServiceUnitTest {
 	@Test
 	void completeRepairRejectsResolvedDateBeforeReportedDateOrInFuture() {
 		RepairRequest inProgress = buildRepair(70L, RepairStatus.IN_PROGRESS, new BigDecimal("400.00"), LocalDate.of(2026, 4, 10));
-		when(repairRepository.findById(70L)).thenReturn(Optional.of(inProgress));
+		when(repairRepository.findByIdForUpdate(70L)).thenReturn(Optional.of(inProgress));
 
 		assertThatThrownBy(() -> repairService.completeRepair(
 				70L,
@@ -234,11 +234,11 @@ class RepairServiceUnitTest {
 	@Test
 	void rejectAndResubmitPreservesPriorRejectionHistoryAndWritesAudit() {
 		RepairRequest pending = buildRepair(80L, RepairStatus.PENDING_APPROVAL, new BigDecimal("1200.00"), FIXED_TODAY);
-		when(repairRepository.findById(80L)).thenReturn(Optional.of(pending));
+		when(repairRepository.findByIdForUpdate(80L)).thenReturn(Optional.of(pending));
+		when(roomRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(vacantRoom));
 		when(repairRepository.save(any(RepairRequest.class))).thenAnswer(inv -> inv.getArgument(0));
 		when(repairRepository.existsByRoomIdAndCategoryAndStatusInAndIdNot(
 				10L, RepairCategory.PLUMBING, RepairStatus.OPEN_STATUSES, 80L)).thenReturn(false);
-		when(appSettingService.getRepairAutoApproveLimit()).thenReturn(new BigDecimal("500.00"));
 
 		RepairDto rejected = repairService.rejectRepair(80L, new RejectRepairRequest("Get a second quotation first"), landlord);
 		assertThat(rejected.status()).isEqualTo(RepairStatus.REJECTED);
@@ -264,7 +264,7 @@ class RepairServiceUnitTest {
 	@Test
 	void dispatchValidatesStatusAndPhoneNormalizer() {
 		RepairRequest pending = buildRepair(90L, RepairStatus.PENDING_APPROVAL, new BigDecimal("800.00"), FIXED_TODAY);
-		when(repairRepository.findById(90L)).thenReturn(Optional.of(pending));
+		when(repairRepository.findByIdForUpdate(90L)).thenReturn(Optional.of(pending));
 
 		assertThatThrownBy(() -> repairService.dispatchRepair(
 				90L,
@@ -275,7 +275,7 @@ class RepairServiceUnitTest {
 				.hasMessageContaining("Only approved repair requests can be dispatched");
 
 		RepairRequest approved = buildRepair(91L, RepairStatus.APPROVED, new BigDecimal("400.00"), FIXED_TODAY);
-		when(repairRepository.findById(91L)).thenReturn(Optional.of(approved));
+		when(repairRepository.findByIdForUpdate(91L)).thenReturn(Optional.of(approved));
 
 		assertThatThrownBy(() -> repairService.dispatchRepair(
 				91L,

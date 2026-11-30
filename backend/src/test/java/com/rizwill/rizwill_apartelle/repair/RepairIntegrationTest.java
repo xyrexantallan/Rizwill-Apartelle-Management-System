@@ -357,7 +357,7 @@ class RepairIntegrationTest {
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
 				.andExpect(status().isNoContent());
 
-		// Resubmit with estimatedCost <= 500 -> auto-approves, increments resubmissionCount, preserves rejection history!
+		// Resubmit even with estimatedCost <= 500 -> NEVER auto-approves, transitions to PENDING_APPROVAL, increments resubmissionCount, preserves rejection history!
 		mockMvc.perform(post("/api/repairs/" + rejectId + "/resubmit")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -366,11 +366,18 @@ class RepairIntegrationTest {
 								"estimatedCost", 450.00
 						))))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.status").value("APPROVED"))
-				.andExpect(jsonPath("$.autoApproved").value(true))
+				.andExpect(jsonPath("$.status").value("PENDING_APPROVAL"))
+				.andExpect(jsonPath("$.autoApproved").value(false))
 				.andExpect(jsonPath("$.resubmissionCount").value(1));
 
-		// Verify GET detail returns full preserved history including prior REJECTED entry
+		// Landlord explicitly approves the resubmitted repair
+		mockMvc.perform(post("/api/repairs/" + rejectId + "/approve")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("APPROVED"))
+				.andExpect(jsonPath("$.autoApproved").value(false));
+
+		// Verify GET detail returns full preserved history including prior REJECTED entry, RESUBMITTED, and APPROVED
 		MvcResult detailRes = mockMvc.perform(get("/api/repairs/" + rejectId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
 				.andExpect(status().isOk())
@@ -379,7 +386,89 @@ class RepairIntegrationTest {
 		assertThat(history.size()).isGreaterThanOrEqualTo(4);
 		assertThat(history.toString()).contains("Cost too high, repaint only damaged section");
 		assertThat(history.toString()).contains("RESUBMITTED");
-		assertThat(history.toString()).contains("AUTO_APPROVED");
+		assertThat(history.toString()).contains("APPROVED");
+	}
+
+	@Test
+	void caretakerEditAndResubmitEnforceOwnershipAndInvalidDateRangeReturns422() throws Exception {
+		String otherCaretakerEmail = "repair.other.caretaker@test.local";
+		User otherCaretaker = userRepository.findByEmailIgnoreCase(otherCaretakerEmail).orElseGet(() -> {
+			User u = new User();
+			u.setFullName("Other Repair Caretaker");
+			u.setEmail(otherCaretakerEmail);
+			u.setRole(Role.CARETAKER);
+			u.setActive(true);
+			u.setMustChangePassword(false);
+			return u;
+		});
+		otherCaretaker.setPasswordHash(passwordEncoder.encode(CARETAKER_PASS));
+		otherCaretaker.setActive(true);
+		otherCaretaker.setFailedLoginAttempts(0);
+		otherCaretaker.setLockedUntil(null);
+		userRepository.save(otherCaretaker);
+		String otherCaretakerToken = loginAndGetToken(otherCaretakerEmail, CARETAKER_PASS);
+
+		long pendingId = createRepairAndGetId(caretakerToken, availableRoom.getId(), "ELECTRICAL",
+				"Breaker tripping repeatedly", "HIGH", new BigDecimal("900.00"), null);
+
+		// Other caretaker CANNOT edit Caretaker A's pending repair -> 403 FORBIDDEN
+		mockMvc.perform(put("/api/repairs/" + pendingId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + otherCaretakerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(json(Map.of(
+								"roomId", availableRoom.getId(),
+								"category", "ELECTRICAL",
+								"description", "Unauthorized edit attempt",
+								"priority", "HIGH",
+								"estimatedCost", 850.00
+						))))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+		// Original caretaker CAN edit own pending repair -> 200 OK
+		mockMvc.perform(put("/api/repairs/" + pendingId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(json(Map.of(
+								"roomId", availableRoom.getId(),
+								"category", "ELECTRICAL",
+								"description", "Breaker tripping on room circuit",
+								"priority", "HIGH",
+								"estimatedCost", 850.00
+						))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.reportedById").isNumber());
+
+		// Landlord rejects, then other caretaker CANNOT resubmit -> 403 FORBIDDEN
+		mockMvc.perform(post("/api/repairs/" + pendingId + "/reject")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(json(Map.of("reason", "Need electrician quote first"))))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(post("/api/repairs/" + pendingId + "/resubmit")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + otherCaretakerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(json(Map.of("description", "Unauthorized resubmit attempt", "estimatedCost", 750.00))))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+		// Landlord CAN resubmit any repair -> transitions to PENDING_APPROVAL (no auto-approve)
+		mockMvc.perform(post("/api/repairs/" + pendingId + "/resubmit")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(json(Map.of("description", "With electrician quote", "estimatedCost", 350.00))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("PENDING_APPROVAL"))
+				.andExpect(jsonPath("$.autoApproved").value(false));
+
+		// Inverted date range on /api/repairs -> 422 INVALID_DATE_RANGE
+		mockMvc.perform(get("/api/repairs")
+						.param("dateFrom", "2026-12-10")
+						.param("dateTo", "2026-12-01")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("INVALID_DATE_RANGE"));
 	}
 
 	@Test
