@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Calendar, Droplets, RotateCcw, Save, ShieldAlert, Wrench, Zap } from 'lucide-react';
 import { apiGet, apiPut, ApiError } from '../api/client';
 import { AlertBanner, AppShell, FormField, LoadingState } from '../components';
@@ -64,6 +64,7 @@ export function SettingsPage() {
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(null);
     const [saving, setSaving] = useState(false);
+    const savingRef = useRef(false);
     const [banner, setBanner] = useState(null);
     const [refreshTick, setRefreshTick] = useState(0);
 
@@ -110,6 +111,7 @@ export function SettingsPage() {
 
     const reload = () => {
         setLoading(true);
+        setLoadError(null);
         setRefreshTick((t) => t + 1);
     };
 
@@ -135,6 +137,7 @@ export function SettingsPage() {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (savingRef.current) return;
         setBanner(null);
         const errors = validateSettingsForm(form);
         setFieldErrors(errors);
@@ -150,9 +153,10 @@ export function SettingsPage() {
             return;
         }
 
+        savingRef.current = true;
         setSaving(true);
         try {
-            const results = await Promise.all(
+            const settled = await Promise.allSettled(
                 keysToSave.map((key) =>
                     apiPut(`/settings/${key}`, {
                         settingValue: form[key].trim(),
@@ -161,31 +165,63 @@ export function SettingsPage() {
             );
             const nextRecords = { ...records };
             const nextSaved = { ...savedForm };
-            for (const updated of results) {
-                nextRecords[updated.settingKey] = updated;
-                nextSaved[updated.settingKey] = String(updated.settingValue);
+            const nextForm = { ...form };
+            let succeededCount = 0;
+            const failures = [];
+            settled.forEach((outcome, idx) => {
+                const key = keysToSave[idx];
+                if (outcome.status === 'fulfilled') {
+                    const updated = outcome.value;
+                    nextRecords[updated.settingKey] = updated;
+                    nextSaved[updated.settingKey] = String(updated.settingValue);
+                    nextForm[updated.settingKey] = String(updated.settingValue);
+                    succeededCount += 1;
+                } else {
+                    const reason = outcome.reason;
+                    failures.push(
+                        reason instanceof ApiError
+                            ? reason.message
+                            : `Unable to update ${key}.`
+                    );
+                }
+            });
+            if (succeededCount > 0) {
+                setRecords(nextRecords);
+                setSavedForm(nextSaved);
+                setForm(nextForm);
             }
-            setRecords(nextRecords);
-            setSavedForm(nextSaved);
-            setForm(nextSaved);
-            setBanner({
-                variant: 'success',
-                title: 'Settings saved',
-                message: `Updated ${results.length} system ${results.length === 1 ? 'setting' : 'settings'}.`,
-            });
-        } catch (err) {
-            setBanner({
-                variant: 'error',
-                title: 'Could not save settings',
-                message:
-                    err instanceof ApiError
-                        ? err.message
-                        : 'Unable to save system settings right now.',
-            });
+            if (failures.length === 0) {
+                setBanner({
+                    variant: 'success',
+                    title: 'Settings saved',
+                    message: `Updated ${succeededCount} system ${succeededCount === 1 ? 'setting' : 'settings'}.`,
+                });
+            } else if (succeededCount > 0) {
+                setBanner({
+                    variant: 'warning',
+                    title: 'Settings partially saved',
+                    message: `Saved ${succeededCount} ${succeededCount === 1 ? 'setting' : 'settings'}, but ${failures.length} failed: ${failures[0]}`,
+                });
+            } else {
+                setBanner({
+                    variant: 'error',
+                    title: 'Could not save settings',
+                    message: failures[0] ?? 'Unable to save system settings right now.',
+                });
+            }
         } finally {
+            savingRef.current = false;
             setSaving(false);
         }
     };
+
+    const lastUpdatedAt = Object.values(records).reduce((latest, rec) => {
+        if (!rec?.updatedAt) return latest;
+        if (!latest) return rec.updatedAt;
+        return new Date(rec.updatedAt).getTime() > new Date(latest).getTime()
+            ? rec.updatedAt
+            : latest;
+    }, null);
 
     return (
         <AppShell
@@ -212,7 +248,7 @@ export function SettingsPage() {
 
             {loading ? (
                 <LoadingState label="Loading system settings" />
-            ) : (
+            ) : loadError ? null : (
                 <form onSubmit={handleSubmit} noValidate>
                     <div className="settings-grid">
                         {/* Card 1: Billing & Utility Rates */}
@@ -467,8 +503,8 @@ export function SettingsPage() {
                         }}
                     >
                         <div className="text-xs text-muted tabular-nums">
-                            {records.repair_auto_approve_limit?.updatedAt
-                                ? `Last updated: ${formatPhDateTime(records.repair_auto_approve_limit.updatedAt)}`
+                            {lastUpdatedAt
+                                ? `Last updated: ${formatPhDateTime(lastUpdatedAt)}`
                                 : 'Landlord access required to modify these defaults.'}
                         </div>
 
