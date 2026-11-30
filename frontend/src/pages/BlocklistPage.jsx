@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Pencil, RotateCcw, Search, ShieldBan, ShieldOff } from 'lucide-react';
-import { apiGet, apiPost, apiPut, ApiError, buildQueryString } from '../api/client';
+import { apiPost, apiPut, ApiError } from '../api/client';
 import { AlertBanner, AppShell, ConfirmDialog, EmptyState, FormField, LoadingState, ModalDialog, Pagination, ResponsiveTable, StatusChip, } from '../components';
 import { useAuth } from '../context/useAuth';
+import { usePaginatedResource } from '../hooks/usePaginatedResource';
 import { formatPhDate, formatPhDateTime, formatPhPhoneDisplay, getTodayPhIso, validatePersonName, validatePhPhone, } from '../utils/format';
 const PAGE_SIZE = 15;
 const CATEGORY_LABELS = {
@@ -52,9 +53,6 @@ function validateBlocklistForm(form) {
 }
 export function BlocklistPage() {
     const { isLandlord } = useAuth();
-    const [entriesPage, setEntriesPage] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const [loadError, setLoadError] = useState(null);
     const [banner, setBanner] = useState(null);
     // Filters
     const [searchInput, setSearchInput] = useState('');
@@ -62,63 +60,29 @@ export function BlocklistPage() {
     const [statusFilter, setStatusFilter] = useState('');
     const [categoryFilter, setCategoryFilter] = useState('');
     const [page, setPage] = useState(0);
-    const [refreshTick, setRefreshTick] = useState(0);
     // Add / Edit modal
     const [modalMode, setModalMode] = useState(null);
     const [editingEntry, setEditingEntry] = useState(null);
     const [form, setForm] = useState(DEFAULT_FORM);
     const [formErrors, setFormErrors] = useState({});
     const [saving, setSaving] = useState(false);
+    const savingRef = useRef(false);
     // Lift ban confirm (Landlord only)
     const [liftTarget, setLiftTarget] = useState(null);
     const [lifting, setLifting] = useState(false);
-    const searchId = useId();
-    const statusId = useId();
-    const categoryId = useId();
-    const nameId = useId();
-    const phoneId = useId();
-    const formCatId = useId();
-    const reasonId = useId();
-    const permId = useId();
-    const tempId = useId();
-    const expiresId = useId();
+    const liftingRef = useRef(false);
+    const uid = useId();
     const nameRef = useRef(null);
     const phoneRef = useRef(null);
     const reasonRef = useRef(null);
     const expiresRef = useRef(null);
-    useEffect(() => {
-        let cancelled = false;
-        const qs = buildQueryString({
-            name: searchQuery || undefined,
-            status: statusFilter || undefined,
-            category: categoryFilter || undefined,
-            page,
-            size: PAGE_SIZE,
-        });
-        apiGet(`/blocklist${qs}`)
-            .then((data) => {
-            if (cancelled)
-                return;
-            setEntriesPage(data);
-            setLoadError(null);
-        })
-            .catch((err) => {
-            if (cancelled)
-                return;
-            setLoadError(err instanceof ApiError ? err.message : 'Unable to load blocklist right now.');
-        })
-            .finally(() => {
-            if (!cancelled)
-                setLoading(false);
-        });
-        return () => {
-            cancelled = true;
-        };
-    }, [searchQuery, statusFilter, categoryFilter, page, refreshTick]);
-    const reloadEntries = () => {
-        setLoading(true);
-        setRefreshTick((t) => t + 1);
-    };
+    const { data: entriesPage, loading, error: loadError, reload: reloadEntries, } = usePaginatedResource('/blocklist', {
+        name: searchQuery || undefined,
+        status: statusFilter || undefined,
+        category: categoryFilter || undefined,
+        page,
+        size: PAGE_SIZE,
+    }, 'Unable to load blocklist right now.');
     const handleFilterSubmit = (event) => {
         event.preventDefault();
         setPage(0);
@@ -178,6 +142,8 @@ export function BlocklistPage() {
     };
     const handleSaveEntry = async (event) => {
         event.preventDefault();
+        if (savingRef.current)
+            return;
         const errors = validateBlocklistForm(form);
         setFormErrors(errors);
         if (errors.fullName) {
@@ -204,6 +170,7 @@ export function BlocklistPage() {
             permanent: form.permanent,
             expiresAt: form.permanent ? null : form.expiresAt,
         };
+        savingRef.current = true;
         setSaving(true);
         try {
             if (modalMode === 'add') {
@@ -234,12 +201,14 @@ export function BlocklistPage() {
             }
         }
         finally {
+            savingRef.current = false;
             setSaving(false);
         }
     };
     const handleConfirmLift = async (reason) => {
-        if (!liftTarget || !reason)
+        if (!liftTarget || !reason || liftingRef.current)
             return;
+        liftingRef.current = true;
         setLifting(true);
         try {
             const lifted = await apiPost(`/blocklist/${liftTarget.id}/lift`, { reason });
@@ -258,6 +227,7 @@ export function BlocklistPage() {
             });
         }
         finally {
+            liftingRef.current = false;
             setLifting(false);
         }
     };
@@ -272,13 +242,13 @@ export function BlocklistPage() {
       <search>
         <form className="filter-bar" onSubmit={handleFilterSubmit}>
           <div className="filter-field" style={{ flex: '2 1 220px' }}>
-            <label htmlFor={searchId}>Search name</label>
-            <input id={searchId} type="search" className="form-input" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Visitor full name"/>
+            <label htmlFor={`${uid}-search`}>Search name</label>
+            <input id={`${uid}-search`} type="search" className="form-input" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Visitor full name"/>
           </div>
 
           <div className="filter-field">
-            <label htmlFor={statusId}>Status</label>
-            <select id={statusId} className="form-select" value={statusFilter} onChange={(e) => {
+            <label htmlFor={`${uid}-status`}>Status</label>
+            <select id={`${uid}-status`} className="form-select" value={statusFilter} onChange={(e) => {
             setStatusFilter(e.target.value);
             setPage(0);
         }}>
@@ -290,8 +260,8 @@ export function BlocklistPage() {
           </div>
 
           <div className="filter-field">
-            <label htmlFor={categoryId}>Category</label>
-            <select id={categoryId} className="form-select" value={categoryFilter} onChange={(e) => {
+            <label htmlFor={`${uid}-category`}>Category</label>
+            <select id={`${uid}-category`} className="form-select" value={categoryFilter} onChange={(e) => {
             setCategoryFilter(e.target.value);
             setPage(0);
         }}>
@@ -317,13 +287,13 @@ export function BlocklistPage() {
 
       {loadError && (<AlertBanner variant="error" title="Could not load blocklist" message={loadError}/>)}
 
-      {loading ? (<LoadingState label="Loading blocklist"/>) : entries.length === 0 ? (<EmptyState title="No blocklist entries found" description={hasFilters
+      {loading ? (<LoadingState label="Loading blocklist"/>) : entries.length === 0 ? (loadError ? null : (<EmptyState title="No blocklist entries found" description={hasFilters
                 ? 'No blocklist entries match your current search or filter settings.'
                 : 'Restricted visitors added here are automatically flagged or denied during visitor check-in.'} action={hasFilters ? (<button type="button" className="btn btn-secondary" onClick={handleClearFilters}>
                 Clear filters
               </button>) : (<button type="button" className="btn btn-primary" onClick={openAddModal}>
                 Add to blocklist
-              </button>)}/>) : (<>
+              </button>)}/>)) : (<>
           <ResponsiveTable caption="Rizwill Apartelle visitor blocklist">
             <thead>
               <tr>
@@ -371,15 +341,15 @@ export function BlocklistPage() {
                   </td>
                   <td data-label="Actions" className="col-actions">
                     <div className="row-actions">
-                      {entry.status === 'ACTIVE' && (<>
+                      {entry.status === 'ACTIVE' && isLandlord && (<>
                           <button type="button" className="btn btn-sm btn-secondary" onClick={() => openEditModal(entry)} aria-label={`Edit blocklist entry for ${entry.fullName}`}>
                             <Pencil size={14} aria-hidden="true"/>
                             <span>Edit</span>
                           </button>
-                          {isLandlord && (<button type="button" className="btn btn-sm btn-danger-outline" onClick={() => setLiftTarget(entry)} aria-label={`Lift ban for ${entry.fullName}`}>
+                          <button type="button" className="btn btn-sm btn-danger-outline" onClick={() => setLiftTarget(entry)} aria-label={`Lift ban for ${entry.fullName}`}>
                               <ShieldOff size={14} aria-hidden="true"/>
                               <span>Lift ban</span>
-                            </button>)}
+                          </button>
                         </>)}
                     </div>
                   </td>
@@ -393,22 +363,22 @@ export function BlocklistPage() {
       {/* Add / Edit Blocklist Modal */}
       <ModalDialog open={modalMode !== null} onClose={() => !saving && setModalMode(null)} title={modalMode === 'add'
             ? 'Add to blocklist'
-            : `Edit blocklist entry — ${editingEntry?.fullName ?? ''}`} description="Blocks exact matches on check-in; warns on near matches." lightDismiss={!saving}>
+            : `Edit blocklist entry — ${editingEntry?.fullName ?? ''}`} description="Blocks exact matches on check-in; warns on near matches." lightDismiss={!saving} busy={saving}>
         <form onSubmit={handleSaveEntry} noValidate>
-          {formErrors.form && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
+          {formErrors.form && (<div className="mb-3">
               <AlertBanner variant="error" title="Save denied" message={formErrors.form}/>
             </div>)}
 
-          <FormField id={nameId} label="Full name" hint="First and last name" required error={formErrors.fullName}>
+          <FormField id={`${uid}-name`} label="Full name" hint="First and last name" required error={formErrors.fullName}>
             {(fieldProps) => (<input {...fieldProps} ref={nameRef} type="text" className="form-input" value={form.fullName} onChange={(e) => updateField('fullName', e.target.value)} maxLength={150} required autoFocus disabled={saving}/>)}
           </FormField>
 
           <div className="form-grid">
-            <FormField id={phoneId} label="Mobile number (optional)" hint="09XXXXXXXXX (if known)" error={formErrors.contactNumber}>
+            <FormField id={`${uid}-phone`} label="Mobile number (optional)" hint="09XXXXXXXXX (if known)" error={formErrors.contactNumber}>
               {(fieldProps) => (<input {...fieldProps} ref={phoneRef} type="tel" inputMode="tel" className="form-input tabular-nums" value={form.contactNumber} onChange={(e) => updateField('contactNumber', e.target.value)} placeholder="0917 123 4567" disabled={saving}/>)}
             </FormField>
 
-            <FormField id={formCatId} label="Reason category" required>
+            <FormField id={`${uid}-form-cat`} label="Reason category" required>
               {(fieldProps) => (<select {...fieldProps} className="form-select" value={form.reasonCategory} onChange={(e) => updateField('reasonCategory', e.target.value)} disabled={saving}>
                   {CATEGORIES.map((cat) => (<option key={cat} value={cat}>
                       {CATEGORY_LABELS[cat]}
@@ -417,33 +387,33 @@ export function BlocklistPage() {
             </FormField>
           </div>
 
-          <FormField id={reasonId} label="Incident details and reason" required error={formErrors.reason}>
+          <FormField id={`${uid}-reason`} label="Incident details and reason" required error={formErrors.reason}>
             {(fieldProps) => (<textarea {...fieldProps} ref={reasonRef} className="form-textarea" value={form.reason} onChange={(e) => updateField('reason', e.target.value)} maxLength={1000} required disabled={saving}/>)}
           </FormField>
 
           <fieldset className="radio-group">
             <legend>Ban duration</legend>
             <div className="radio-options">
-              <label className="radio-option" htmlFor={permId}>
-                <input id={permId} type="radio" name="banDuration" checked={form.permanent} onChange={() => {
+              <label className="radio-option" htmlFor={`${uid}-perm`}>
+                <input id={`${uid}-perm`} type="radio" name="banDuration" checked={form.permanent} onChange={() => {
             setForm((prev) => ({ ...prev, permanent: true, expiresAt: '' }));
             setFormErrors((prev) => ({ ...prev, expiresAt: undefined }));
         }} disabled={saving}/>
                 <span>Permanent</span>
               </label>
 
-              <label className="radio-option" htmlFor={tempId}>
-                <input id={tempId} type="radio" name="banDuration" checked={!form.permanent} onChange={() => setForm((prev) => ({ ...prev, permanent: false }))} disabled={saving}/>
+              <label className="radio-option" htmlFor={`${uid}-temp`}>
+                <input id={`${uid}-temp`} type="radio" name="banDuration" checked={!form.permanent} onChange={() => setForm((prev) => ({ ...prev, permanent: false }))} disabled={saving}/>
                 <span>Temporary (expires on date)</span>
               </label>
             </div>
           </fieldset>
 
-          {!form.permanent && (<FormField id={expiresId} label="Expires on" hint="Expires after this date" required error={formErrors.expiresAt}>
+          {!form.permanent && (<FormField id={`${uid}-expires`} label="Expires on" hint="Expires after this date" required error={formErrors.expiresAt}>
               {(fieldProps) => (<input {...fieldProps} ref={expiresRef} type="date" className="form-input tabular-nums" value={form.expiresAt} min={getTodayPhIso()} onChange={(e) => updateField('expiresAt', e.target.value)} required disabled={saving}/>)}
             </FormField>)}
 
-          <div className="button-row button-row--end" style={{ marginBlockStart: 'var(--space-4)' }}>
+          <div className="button-row button-row--end mt-4">
             <button type="button" className="btn btn-secondary" onClick={() => setModalMode(null)} disabled={saving}>
               Cancel
             </button>

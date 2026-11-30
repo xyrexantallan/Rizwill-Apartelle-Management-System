@@ -93,7 +93,7 @@ public class VisitorController {
 	@PostMapping("/{id}/time-out")
 	public VisitorDetailDto recordTimeOut(
 			@PathVariable Long id,
-			@RequestBody(required = false) TimeOutRequest request
+			@Valid @RequestBody(required = false) TimeOutRequest request
 	) {
 		return visitorService.recordTimeOut(id, request);
 	}

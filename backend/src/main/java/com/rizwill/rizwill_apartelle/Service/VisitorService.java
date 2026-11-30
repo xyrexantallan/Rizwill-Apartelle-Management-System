@@ -8,10 +8,10 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 
+import com.rizwill.rizwill_apartelle.Common.AuditMapBuilder;
 import com.rizwill.rizwill_apartelle.Entity.AuditAction;
 import com.rizwill.rizwill_apartelle.Entity.AuditEntityType;
 import com.rizwill.rizwill_apartelle.Entity.BlocklistEntry;
@@ -21,6 +21,7 @@ import com.rizwill.rizwill_apartelle.Common.NameNormalizer;
 import com.rizwill.rizwill_apartelle.Common.PageResponse;
 import com.rizwill.rizwill_apartelle.Common.PhoneNormalizer;
 import com.rizwill.rizwill_apartelle.Common.ResourceNotFoundException;
+import com.rizwill.rizwill_apartelle.Common.SpecUtils;
 import com.rizwill.rizwill_apartelle.Entity.Room;
 import com.rizwill.rizwill_apartelle.Security.SecurityUtils;
 import com.rizwill.rizwill_apartelle.Entity.Tenant;
@@ -37,6 +38,7 @@ import com.rizwill.rizwill_apartelle.Dto.VisitorSuggestionDto;
 import com.rizwill.rizwill_apartelle.Dto.VisitorSummaryDto;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -78,13 +80,15 @@ public class VisitorService {
 			return List.of();
 		}
 		String trimmed = query.trim();
-		String rawPattern = "%" + trimmed.toLowerCase(Locale.ROOT) + "%";
+		String rawPattern = SpecUtils.likePattern(trimmed);
 		String normQ = NameNormalizer.normalize(trimmed);
-		String normPattern = normQ.isEmpty() ? null : "%" + normQ + "%";
+		String normPattern = normQ.isEmpty() ? null : "%" + SpecUtils.escapeLike(normQ) + "%";
 		String phoneQ = PhoneNormalizer.normalize(trimmed);
-		String phonePattern = (phoneQ == null || phoneQ.isEmpty()) ? null : "%" + phoneQ + "%";
+		String phonePattern = (phoneQ == null || phoneQ.isEmpty()) ? null : "%" + SpecUtils.escapeLike(phoneQ) + "%";
 
-		List<VisitorLog> matches = visitorLogRepository.findMatchingForSuggestions(rawPattern, normPattern, phonePattern);
+		List<VisitorLog> matches = visitorLogRepository.findMatchingForSuggestions(
+				rawPattern, normPattern, phonePattern, PageRequest.of(0, 50)
+		);
 		Map<String, VisitorLog> distinct = new LinkedHashMap<>();
 		for (VisitorLog log : matches) {
 			String key = log.getNormalizedName() + "|" + (log.getContactNumber() != null ? log.getContactNumber() : "");
@@ -153,39 +157,27 @@ public class VisitorService {
 			Boolean deniedByName,
 			Pageable pageable
 	) {
-		if (dateFrom != null && dateTo != null && dateFrom.isAfter(dateTo)) {
-			throw BusinessRuleException.unprocessable(
-					"INVALID_DATE_RANGE",
-					"Start date must be on or before end date."
-			);
-		}
+		SpecUtils.validateDateRange(dateFrom, dateTo);
 		Specification<VisitorLog> spec = (root, query, cb) -> {
 			List<Predicate> predicates = new ArrayList<>();
-			if (dateFrom != null) {
-				predicates.add(cb.greaterThanOrEqualTo(root.get("timeIn"), dateFrom.atStartOfDay()));
-			}
-			if (dateTo != null) {
-				predicates.add(cb.lessThan(root.get("timeIn"), dateTo.plusDays(1).atStartOfDay()));
-			}
-			if (tenantId != null) {
-				predicates.add(cb.equal(root.get("tenant").get("id"), tenantId));
-			}
+			SpecUtils.addLocalDateTimeRange(predicates, cb, root.get("timeIn"), dateFrom, dateTo);
+			SpecUtils.addEqualIfPresent(predicates, cb, root.get("tenant").get("id"), tenantId);
 			if (nameOrSearch != null && !nameOrSearch.isBlank()) {
 				String trimmed = nameOrSearch.trim();
-				String rawPattern = "%" + trimmed.toLowerCase(Locale.ROOT) + "%";
+				String rawPattern = SpecUtils.likePattern(trimmed);
 				String normName = NameNormalizer.normalize(trimmed);
 				String normPhone = PhoneNormalizer.normalize(trimmed);
 
 				List<Predicate> orPredicates = new ArrayList<>();
-				orPredicates.add(cb.like(cb.lower(root.get("visitorName")), rawPattern));
-				orPredicates.add(cb.like(cb.lower(root.get("purpose")), rawPattern));
-				orPredicates.add(cb.like(root.get("contactNumber"), rawPattern));
-				orPredicates.add(cb.like(cb.lower(root.get("tenant").get("fullName")), rawPattern));
+				orPredicates.add(SpecUtils.likeLowerPattern(cb, root.get("visitorName"), rawPattern));
+				orPredicates.add(SpecUtils.likeLowerPattern(cb, root.get("purpose"), rawPattern));
+				orPredicates.add(SpecUtils.likePattern(cb, root.get("contactNumber"), rawPattern));
+				orPredicates.add(SpecUtils.likeLowerPattern(cb, root.get("tenant").get("fullName"), rawPattern));
 				if (!normName.isEmpty()) {
-					orPredicates.add(cb.like(root.get("normalizedName"), "%" + normName + "%"));
+					orPredicates.add(SpecUtils.likePattern(cb, root.get("normalizedName"), "%" + SpecUtils.escapeLike(normName) + "%"));
 				}
 				if (normPhone != null && !normPhone.isEmpty()) {
-					orPredicates.add(cb.like(root.get("contactNumber"), "%" + normPhone + "%"));
+					orPredicates.add(SpecUtils.likePattern(cb, root.get("contactNumber"), "%" + SpecUtils.escapeLike(normPhone) + "%"));
 				}
 				predicates.add(cb.or(orPredicates.toArray(new Predicate[0])));
 			}
@@ -212,7 +204,7 @@ public class VisitorService {
 						cb.notEqual(root.get("matchType"), BlocklistMatchType.EXACT_NAME)
 				));
 			}
-			return cb.and(predicates.toArray(new Predicate[0]));
+			return SpecUtils.toPredicate(cb, predicates);
 		};
 
 		LocalDateTime nowPh = LocalDateTime.now(clock);
@@ -223,8 +215,7 @@ public class VisitorService {
 
 	@Transactional(readOnly = true)
 	public VisitorDetailDto getVisitor(Long id) {
-		VisitorLog log = visitorLogRepository.findById(id)
-				.orElseThrow(() -> new ResourceNotFoundException("VisitorLog", id));
+		VisitorLog log = ResourceNotFoundException.requireFound(visitorLogRepository.findById(id), "VisitorLog", id);
 		LocalDateTime nowPh = LocalDateTime.now(clock);
 		return toDetailDto(log, nowPh, nowPh.toLocalDate());
 	}
@@ -232,8 +223,9 @@ public class VisitorService {
 	@Transactional
 	public VisitorCheckInResponse checkIn(VisitorCheckInRequest request) {
 		// Step 1: Tenant must exist and be ACTIVE (MOVED_OUT -> 422 DENIED, do NOT save)
-		Tenant tenant = tenantRepository.findById(request.tenantId())
-				.orElseThrow(() -> new ResourceNotFoundException("Tenant", request.tenantId()));
+		Tenant tenant = ResourceNotFoundException.requireFound(
+				tenantRepository.findById(request.tenantId()), "Tenant", request.tenantId()
+		);
 		if (tenant.getStatus() != TenantStatus.ACTIVE) {
 			throw BusinessRuleException.unprocessable(
 					"TENANT_MOVED_OUT",
@@ -417,8 +409,7 @@ public class VisitorService {
 
 	@Transactional
 	public VisitorDetailDto recordTimeOut(Long id, TimeOutRequest request) {
-		VisitorLog log = visitorLogRepository.findById(id)
-				.orElseThrow(() -> new ResourceNotFoundException("VisitorLog", id));
+		VisitorLog log = ResourceNotFoundException.requireFound(visitorLogRepository.findById(id), "VisitorLog", id);
 
 		if (log.getStatus() == VisitorEntryStatus.DENIED) {
 			throw BusinessRuleException.unprocessable(
@@ -447,8 +438,7 @@ public class VisitorService {
 
 	@Transactional
 	public VisitorDetailDto updateVisitor(Long id, UpdateVisitorLogRequest request) {
-		VisitorLog log = visitorLogRepository.findById(id)
-				.orElseThrow(() -> new ResourceNotFoundException("VisitorLog", id));
+		VisitorLog log = ResourceNotFoundException.requireFound(visitorLogRepository.findById(id), "VisitorLog", id);
 
 		// Reject any attempt to change status (especially DENIED -> ALLOWED)
 		if (request.status() != null && request.status() != log.getStatus()) {
@@ -487,8 +477,9 @@ public class VisitorService {
 
 		// Validate target tenant (changing to a MOVED_OUT tenant is DENIED)
 		Tenant currentTenant = log.getTenant();
-		Tenant targetTenant = tenantRepository.findById(request.tenantId())
-				.orElseThrow(() -> new ResourceNotFoundException("Tenant", request.tenantId()));
+		Tenant targetTenant = ResourceNotFoundException.requireFound(
+				tenantRepository.findById(request.tenantId()), "Tenant", request.tenantId()
+		);
 		boolean tenantChanged = !Objects.equals(currentTenant.getId(), targetTenant.getId());
 		if (tenantChanged && targetTenant.getStatus() != TenantStatus.ACTIVE) {
 			throw BusinessRuleException.unprocessable(
@@ -573,12 +564,13 @@ public class VisitorService {
 			}
 		}
 
-		// Detect auditable changes (timeOut, tenant, visitorName, contactNumber)
-		String oldVisitorName = log.getVisitorName();
-		LocalDateTime oldTimeOut = log.getTimeOut();
-		boolean nameChanged = !Objects.equals(oldVisitorName, newVisitorName);
+		// Detect auditable changes across all mutable visitor log fields
+		boolean nameChanged = !Objects.equals(log.getVisitorName(), newVisitorName);
 		boolean phoneChanged = !Objects.equals(oldContactNumber, newContactNumber);
-		boolean timeOutChanged = !Objects.equals(oldTimeOut, request.timeOut());
+		boolean purposeChanged = !Objects.equals(log.getPurpose(), validPurpose);
+		boolean idVerifiedChanged = log.isIdVerified() != effectiveIdVerified;
+		boolean hostConfirmedChanged = log.isHostConfirmed() != request.hostConfirmed();
+		boolean timeOutChanged = !Objects.equals(log.getTimeOut(), request.timeOut());
 
 		Map<String, Object> oldValues = snapshotForAudit(log);
 
@@ -598,7 +590,8 @@ public class VisitorService {
 
 		VisitorLog saved = visitorLogRepository.save(log);
 
-		if (timeOutChanged || tenantChanged || nameChanged || phoneChanged) {
+		if (timeOutChanged || tenantChanged || nameChanged || phoneChanged
+				|| purposeChanged || idVerifiedChanged || hostConfirmedChanged) {
 			Map<String, Object> newValues = snapshotForAudit(saved);
 			auditService.record(
 					AuditAction.VISITOR_EDIT,
@@ -615,8 +608,7 @@ public class VisitorService {
 
 	@Transactional
 	public void deleteVisitor(Long id) {
-		VisitorLog log = visitorLogRepository.findById(id)
-				.orElseThrow(() -> new ResourceNotFoundException("VisitorLog", id));
+		VisitorLog log = ResourceNotFoundException.requireFound(visitorLogRepository.findById(id), "VisitorLog", id);
 
 		if (log.getStatus() == VisitorEntryStatus.DENIED) {
 			throw BusinessRuleException.unprocessable(
@@ -802,18 +794,18 @@ public class VisitorService {
 	}
 
 	private Map<String, Object> snapshotForAudit(VisitorLog log) {
-		Map<String, Object> map = new LinkedHashMap<>();
-		map.put("visitorName", log.getVisitorName());
-		map.put("contactNumber", log.getContactNumber());
-		map.put("tenantId", log.getTenant() != null ? log.getTenant().getId() : null);
-		map.put("tenantName", log.getTenant() != null ? log.getTenant().getFullName() : null);
-		map.put("purpose", log.getPurpose());
-		map.put("idVerified", log.isIdVerified());
-		map.put("hostConfirmed", log.isHostConfirmed());
-		map.put("timeIn", log.getTimeIn() != null ? log.getTimeIn().toString() : null);
-		map.put("timeOut", log.getTimeOut() != null ? log.getTimeOut().toString() : null);
-		map.put("status", log.getStatus() != null ? log.getStatus().name() : null);
-		return map;
+		return AuditMapBuilder.of()
+				.put("visitorName", log.getVisitorName())
+				.put("contactNumber", log.getContactNumber())
+				.put("tenantId", log.getTenant() != null ? log.getTenant().getId() : null)
+				.put("tenantName", log.getTenant() != null ? log.getTenant().getFullName() : null)
+				.put("purpose", log.getPurpose())
+				.put("idVerified", log.isIdVerified())
+				.put("hostConfirmed", log.isHostConfirmed())
+				.put("timeIn", log.getTimeIn() != null ? log.getTimeIn().toString() : null)
+				.put("timeOut", log.getTimeOut() != null ? log.getTimeOut().toString() : null)
+				.put("status", log.getStatus() != null ? log.getStatus().name() : null)
+				.build();
 	}
 
 	private String truncate(String value, int maxLen) {

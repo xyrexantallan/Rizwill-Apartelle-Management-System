@@ -304,9 +304,23 @@ class VisitorAndBlocklistIntegrationTest {
 				.andReturn();
 		long secondId = objectMapper.readTree(secondRes.getResponse().getContentAsString()).get("id").asLong();
 
-		// DENIED: editing second entry to duplicate first entry's phone or name
-		mockMvc.perform(put("/api/blocklist/" + secondId)
+		// DENIED: Caretaker cannot edit blocklist entries -> 403 FORBIDDEN
+		mockMvc.perform(put("/api/blocklist/" + entryId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"fullName", "José Dela Cruz Jr.",
+								"contactNumber", "09172223344",
+								"reasonCategory", "DISTURBANCE",
+								"reason", "Unauthorized edit",
+								"permanent", true
+						))))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+		// DENIED: Landlord editing second entry to duplicate first entry's phone or name
+		mockMvc.perform(put("/api/blocklist/" + secondId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(objectMapper.writeValueAsString(Map.of(
 								"fullName", "Marco Polo",
@@ -318,9 +332,9 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("DUPLICATE_BLOCKLIST_PHONE"));
 
-		// ALLOWED: Caretaker edits active entry (keeping own phone/name) -> writes BLOCKLIST_EDIT AuditLog
+		// ALLOWED: Landlord edits active entry (keeping own phone/name) -> writes BLOCKLIST_EDIT AuditLog
 		mockMvc.perform(put("/api/blocklist/" + entryId)
-						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(objectMapper.writeValueAsString(Map.of(
 								"fullName", "José Dela Cruz Jr.",
@@ -431,11 +445,24 @@ class VisitorAndBlocklistIntegrationTest {
 		expiredEntry.setCreatedBy(landlordUser);
 		expiredEntry = blocklistEntryRepository.save(expiredEntry);
 
-		// Reading entry syncs status to EXPIRED
+		// Read-only GET endpoints report expired entry accurately without mutating on GET
 		mockMvc.perform(get("/api/blocklist/" + expiredEntry.getId())
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("EXPIRED"));
+
+		mockMvc.perform(get("/api/blocklist")
+						.param("status", "EXPIRED")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.content[?(@.id == " + expiredEntry.getId() + ")].status").value("EXPIRED"));
+
+		mockMvc.perform(get("/api/blocklist")
+						.param("status", "ACTIVE")
+						.param("search", "Expired Person")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.totalElements").value(0));
 
 		// Editing EXPIRED entry -> DENIED
 		mockMvc.perform(put("/api/blocklist/" + expiredEntry.getId())
@@ -1044,6 +1071,31 @@ class VisitorAndBlocklistIntegrationTest {
 		assertThat(visitorEdits).hasSize(1);
 		assertThat(visitorEdits.get(0).getOldValues()).contains("Luis Manzano", "09172228899");
 		assertThat(visitorEdits.get(0).getNewValues()).contains("Luis P. Manzano", "09172228800");
+
+		// 7) Editing ONLY purpose & hostConfirmed still records VISITOR_EDIT AuditLog
+		Map<String, Object> metadataOnlyEdit = new LinkedHashMap<>();
+		metadataOnlyEdit.put("visitorName", "Luis P. Manzano");
+		metadataOnlyEdit.put("contactNumber", "09172228800");
+		metadataOnlyEdit.put("purpose", "Confirmed parcel pickup");
+		metadataOnlyEdit.put("tenantId", activeTenantB.getId());
+		metadataOnlyEdit.put("idVerified", true);
+		metadataOnlyEdit.put("hostConfirmed", false);
+		metadataOnlyEdit.put("timeOut", storedTimeIn.plusMinutes(45).toString());
+
+		mockMvc.perform(put("/api/visitors/" + allowedId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(metadataOnlyEdit)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.purpose").value("Confirmed parcel pickup"))
+				.andExpect(jsonPath("$.hostConfirmed").value(false));
+
+		List<AuditLog> visitorEditsAfterMetadata = auditLogRepository.findAll().stream()
+				.filter(l -> l.getEntityType() == AuditEntityType.VISITOR
+						&& Long.valueOf(allowedId).equals(l.getEntityId())
+						&& l.getAction() == AuditAction.VISITOR_EDIT)
+				.toList();
+		assertThat(visitorEditsAfterMetadata).hasSize(2);
 
 		// Delete rules:
 		// 1) Caretaker gets 403 FORBIDDEN

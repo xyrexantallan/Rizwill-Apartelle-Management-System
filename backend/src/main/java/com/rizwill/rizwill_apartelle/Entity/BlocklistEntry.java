@@ -18,6 +18,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(
@@ -75,6 +76,10 @@ public class BlocklistEntry {
 
 	@Column(name = "lift_reason", length = 500)
 	private String liftReason;
+
+	@Version
+	@Column(nullable = false)
+	private Long version = 0L;
 
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
@@ -199,6 +204,10 @@ public class BlocklistEntry {
 
 	public void setLiftReason(String liftReason) {
 		this.liftReason = liftReason;
+	}
+
+	public Long getVersion() {
+		return version;
 	}
 
 	public Instant getCreatedAt() {
