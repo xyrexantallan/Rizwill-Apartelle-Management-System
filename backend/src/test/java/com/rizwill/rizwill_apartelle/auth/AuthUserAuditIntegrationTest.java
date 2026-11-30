@@ -10,6 +10,8 @@ import com.rizwill.rizwill_apartelle.Entity.AuditAction;
 import com.rizwill.rizwill_apartelle.Entity.AuditEntityType;
 import com.rizwill.rizwill_apartelle.Entity.AuditLog;
 import com.rizwill.rizwill_apartelle.Repository.AuditLogRepository;
+import com.rizwill.rizwill_apartelle.Security.AppProperties;
+import com.rizwill.rizwill_apartelle.Security.AuthRateLimiter;
 import com.rizwill.rizwill_apartelle.Service.AuditService;
 import com.rizwill.rizwill_apartelle.Service.AppSettingService;
 import com.rizwill.rizwill_apartelle.Service.AuthService;
@@ -33,7 +35,6 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.context.WebApplicationContext;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -42,6 +43,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -79,6 +81,12 @@ class AuthUserAuditIntegrationTest {
 	@Autowired
 	private PlatformTransactionManager transactionManager;
 
+	@Autowired
+	private AppProperties appProperties;
+
+	@Autowired
+	private AuthRateLimiter authRateLimiter;
+
 	private MockMvc mockMvc;
 
 	@BeforeEach
@@ -114,7 +122,7 @@ class AuthUserAuditIntegrationTest {
 				.andExpect(
 						jsonPath("$[?(@.settingKey == 'repair_auto_approve_limit')].settingValue", hasItem("500.00")));
 
-		// Update setting as Landlord
+		// Update setting as Landlord (records SETTING_UPDATE / SETTING audit log)
 		mockMvc.perform(put("/api/settings/repair_auto_approve_limit")
 				.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 				.contentType(MediaType.APPLICATION_JSON)
@@ -122,6 +130,22 @@ class AuthUserAuditIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.settingValue").value("750.00"));
 		assertThat(appSettingService.getRepairAutoApproveLimit()).isEqualByComparingTo(new BigDecimal("750.00"));
+
+		assertThat(auditLogRepository.findAll())
+				.anyMatch(l -> l.getAction() == AuditAction.SETTING_UPDATE
+						&& l.getEntityType() == AuditEntityType.SETTING
+						&& l.getDescription().contains("repair_auto_approve_limit"));
+
+		// Reject unknown setting keys against allowlist (GET and PUT)
+		mockMvc.perform(get("/api/settings/unknown_arbitrary_key")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
+				.andExpect(status().isNotFound());
+
+		mockMvc.perform(put("/api/settings/unknown_arbitrary_key")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of("settingValue", "123"))))
+				.andExpect(status().isNotFound());
 
 		// Restore default
 		mockMvc.perform(put("/api/settings/repair_auto_approve_limit")
@@ -135,27 +159,38 @@ class AuthUserAuditIntegrationTest {
 	void loginWrongPasswordAndLockoutAfterFiveFailures() throws Exception {
 		String email = "lockout.caretaker@test.local";
 		String pass = "Care@1234!";
-		createCaretakerViaApi(loginAndGetToken(LANDLORD_EMAIL, LANDLORD_PASS), "Lockout Caretaker", email, pass);
+		long caretakerId = createCaretakerViaApi(loginAndGetToken(LANDLORD_EMAIL, LANDLORD_PASS), "Lockout Caretaker", email, pass);
 
-		// 4 wrong attempts -> 401 INVALID_CREDENTIALS, not yet locked
-		for (int i = 1; i <= 4; i++) {
+		// Unknown email -> uniform 401 without failedAttempts/locked metadata
+		mockMvc.perform(post("/api/auth/login")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of("email", "nobody@test.local", "password", "Wrong@123!"))))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"))
+				.andExpect(jsonPath("$.message").value("Invalid email or password."))
+				.andExpect(jsonPath("$.details.failedAttempts").doesNotExist())
+				.andExpect(jsonPath("$.details.locked").doesNotExist());
+
+		// Password exceeding 72 UTF-8 bytes -> uniform 401 (no BCrypt 500)
+		mockMvc.perform(post("/api/auth/login")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of("email", email, "password", "X".repeat(80)))))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"))
+				.andExpect(jsonPath("$.details.failedAttempts").doesNotExist())
+				.andExpect(jsonPath("$.details.locked").doesNotExist());
+
+		// Remaining 4 wrong attempts -> uniform 401 INVALID_CREDENTIALS, 5th locks account
+		for (int i = 2; i <= 5; i++) {
 			mockMvc.perform(post("/api/auth/login")
 					.contentType(MediaType.APPLICATION_JSON)
 					.content(objectMapper.writeValueAsString(Map.of("email", email, "password", "Wrong@123!"))))
 					.andExpect(status().isUnauthorized())
 					.andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"))
-					.andExpect(jsonPath("$.details.failedAttempts").value(i))
-					.andExpect(jsonPath("$.details.locked").value(false));
+					.andExpect(jsonPath("$.message").value("Invalid email or password."))
+					.andExpect(jsonPath("$.details.failedAttempts").doesNotExist())
+					.andExpect(jsonPath("$.details.locked").doesNotExist());
 		}
-
-		// 5th wrong attempt -> 401 INVALID_CREDENTIALS and account becomes locked
-		mockMvc.perform(post("/api/auth/login")
-				.contentType(MediaType.APPLICATION_JSON)
-				.content(objectMapper.writeValueAsString(Map.of("email", email, "password", "Wrong@123!"))))
-				.andExpect(status().isUnauthorized())
-				.andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"))
-				.andExpect(jsonPath("$.details.failedAttempts").value(5))
-				.andExpect(jsonPath("$.details.locked").value(true));
 
 		// 6th attempt even with CORRECT password -> 423 ACCOUNT_LOCKED
 		mockMvc.perform(post("/api/auth/login")
@@ -163,6 +198,12 @@ class AuthUserAuditIntegrationTest {
 				.content(objectMapper.writeValueAsString(Map.of("email", email, "password", pass))))
 				.andExpect(status().isLocked())
 				.andExpect(jsonPath("$.code").value("ACCOUNT_LOCKED"));
+
+		List<AuditLog> authEvents = auditLogRepository.findAll().stream()
+				.filter(l -> Long.valueOf(caretakerId).equals(l.getEntityId()))
+				.toList();
+		assertThat(authEvents).extracting(AuditLog::getAction)
+				.contains(AuditAction.LOGIN_FAILED, AuditAction.ACCOUNT_LOCKED);
 	}
 
 	@Test
@@ -249,23 +290,37 @@ class AuthUserAuditIntegrationTest {
 		String landlordToken = loginAndGetToken(LANDLORD_EMAIL, LANDLORD_PASS);
 		String email = "reset.caretaker@test.local";
 		String pass = "Care@1234!";
-		createCaretakerViaApi(landlordToken, "Reset Caretaker", email, pass);
+		long caretakerId = createCaretakerViaApi(landlordToken, "Reset Caretaker", email, pass);
 
-		// Request reset -> returns devResetToken & devResetLink in prototype (no SMTP)
-		// mode
-		MvcResult forgotRes = mockMvc.perform(post("/api/auth/forgot-password")
+		// Request reset -> never exposes devResetToken or devResetLink
+		mockMvc.perform(post("/api/auth/forgot-password")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(objectMapper.writeValueAsString(Map.of("email", email))))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.devResetToken").isNotEmpty())
-				.andExpect(jsonPath("$.devResetLink").isNotEmpty())
-				.andReturn();
+				.andExpect(jsonPath("$.message").isNotEmpty())
+				.andExpect(jsonPath("$.devResetToken").doesNotExist())
+				.andExpect(jsonPath("$.devResetLink").doesNotExist());
 
-		JsonNode forgotJson = objectMapper.readTree(forgotRes.getResponse().getContentAsString());
-		String rawToken = forgotJson.get("devResetToken").asString();
+		User user = userRepository.findByEmailIgnoreCase(email).orElseThrow();
+		assertThat(auditLogRepository.findAll())
+				.anyMatch(l -> l.getAction() == AuditAction.PASSWORD_RESET_REQUEST
+						&& Long.valueOf(caretakerId).equals(l.getEntityId()));
 
-		// Validate token succeeds
+		// Seed a known raw reset token hash directly in DB for deterministic validation/reset tests
+		String rawToken = "known-test-reset-token-value-12345";
+		resetTokenRepository.save(new PasswordResetToken(
+				user,
+				AuthService.hashToken(rawToken),
+				Instant.now().plus(30, ChronoUnit.MINUTES),
+				Instant.now()));
+
+		// POST /api/auth/validate-reset-token succeeds; old GET is rejected (405)
 		mockMvc.perform(get("/api/auth/validate-reset-token").param("token", rawToken))
+				.andExpect(status().isMethodNotAllowed());
+
+		mockMvc.perform(post("/api/auth/validate-reset-token")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of("token", rawToken))))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.valid").value(true));
 
@@ -283,15 +338,22 @@ class AuthUserAuditIntegrationTest {
 				.content(objectMapper.writeValueAsString(Map.of("token", rawToken, "newPassword", newPass))))
 				.andExpect(status().isOk());
 
+		assertThat(auditLogRepository.findAll())
+				.anyMatch(l -> l.getAction() == AuditAction.PASSWORD_RESET_COMPLETE
+						&& Long.valueOf(caretakerId).equals(l.getEntityId()));
+
 		// Login with new password works and mustChangePassword is now false
 		mockMvc.perform(post("/api/auth/login")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(objectMapper.writeValueAsString(Map.of("email", email, "password", newPass))))
 				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.expiresAt").isNotEmpty())
 				.andExpect(jsonPath("$.user.mustChangePassword").value(false));
 
 		// Re-using the SAME token -> DENIED 410 RESET_TOKEN_USED
-		mockMvc.perform(get("/api/auth/validate-reset-token").param("token", rawToken))
+		mockMvc.perform(post("/api/auth/validate-reset-token")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of("token", rawToken))))
 				.andExpect(status().isGone())
 				.andExpect(jsonPath("$.code").value("RESET_TOKEN_USED"));
 
@@ -302,7 +364,6 @@ class AuthUserAuditIntegrationTest {
 				.andExpect(jsonPath("$.code").value("RESET_TOKEN_USED"));
 
 		// Expired token -> DENIED 410 RESET_TOKEN_EXPIRED
-		User user = userRepository.findByEmailIgnoreCase(email).orElseThrow();
 		String expiredRaw = "expired-raw-token-value-12345";
 		PasswordResetToken expiredEntity = new PasswordResetToken(
 				user,
@@ -311,7 +372,9 @@ class AuthUserAuditIntegrationTest {
 				Instant.now().minus(31, ChronoUnit.MINUTES));
 		resetTokenRepository.save(expiredEntity);
 
-		mockMvc.perform(get("/api/auth/validate-reset-token").param("token", expiredRaw))
+		mockMvc.perform(post("/api/auth/validate-reset-token")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of("token", expiredRaw))))
 				.andExpect(status().isGone())
 				.andExpect(jsonPath("$.code").value("RESET_TOKEN_EXPIRED"));
 
@@ -369,52 +432,44 @@ class AuthUserAuditIntegrationTest {
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("DUPLICATE_EMAIL"));
 
-		// Caretaker RBAC: DENIED 403 on User Management, Audit Trail, and updating
-		// Settings
+		// Caretaker with mustChangePassword=true is blocked from general endpoints
 		String c1Token = loginAndGetToken("c1@test.local", "Temp@1234!");
 
-		mockMvc.perform(get("/api/users")
+		mockMvc.perform(get("/api/rooms")
 				.header(HttpHeaders.AUTHORIZATION, "Bearer " + c1Token))
 				.andExpect(status().isForbidden())
-				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+				.andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
 
-		mockMvc.perform(post("/api/users")
-				.header(HttpHeaders.AUTHORIZATION, "Bearer " + c1Token)
-				.contentType(MediaType.APPLICATION_JSON)
-				.content(objectMapper.writeValueAsString(Map.of(
-						"fullName", "Sneaky",
-						"email", "sneaky@test.local",
-						"temporaryPassword", "Temp@1234!"))))
-				.andExpect(status().isForbidden());
-
-		mockMvc.perform(get("/api/audit-logs")
-				.header(HttpHeaders.AUTHORIZATION, "Bearer " + c1Token))
-				.andExpect(status().isForbidden())
-				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
-
-		mockMvc.perform(put("/api/settings/repair_auto_approve_limit")
-				.header(HttpHeaders.AUTHORIZATION, "Bearer " + c1Token)
-				.contentType(MediaType.APPLICATION_JSON)
-				.content(objectMapper.writeValueAsString(Map.of("settingValue", "9999.00"))))
-				.andExpect(status().isForbidden());
-
-		// Caretaker My Account: DENIED duplicate email
 		mockMvc.perform(put("/api/account")
 				.header(HttpHeaders.AUTHORIZATION, "Bearer " + c1Token)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(objectMapper.writeValueAsString(Map.of(
-						"fullName", "Caretaker One",
-						"email", "C2@TEST.LOCAL"))))
-				.andExpect(status().isConflict())
-				.andExpect(jsonPath("$.code").value("DUPLICATE_EMAIL"));
+						"fullName", "Blocked Name",
+						"email", "c1@test.local"))))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
 
-		// Caretaker Change Password: wrong current password denied, valid clears
+		// GET /api/account is allowed while mustChangePassword=true
+		mockMvc.perform(get("/api/account")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + c1Token))
+				.andExpect(status().isOk());
+
+		// Caretaker Change Password: wrong or >72-byte current password denied, valid clears
 		// mustChangePassword & rotates token
 		mockMvc.perform(post("/api/account/change-password")
 				.header(HttpHeaders.AUTHORIZATION, "Bearer " + c1Token)
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(objectMapper.writeValueAsString(Map.of(
 						"currentPassword", "Wrong@1234!",
+						"newPassword", "Better@1234!"))))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("INVALID_CURRENT_PASSWORD"));
+
+		mockMvc.perform(post("/api/account/change-password")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + c1Token)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of(
+						"currentPassword", "Z".repeat(80),
 						"newPassword", "Better@1234!"))))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("INVALID_CURRENT_PASSWORD"));
@@ -428,7 +483,12 @@ class AuthUserAuditIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.user.mustChangePassword").value(false))
 				.andExpect(jsonPath("$.token").isNotEmpty())
+				.andExpect(jsonPath("$.expiresAt").isNotEmpty())
 				.andReturn();
+
+		assertThat(auditLogRepository.findAll())
+				.anyMatch(l -> l.getAction() == AuditAction.PASSWORD_CHANGE
+						&& Long.valueOf(c1Id).equals(l.getEntityId()));
 
 		String rotatedToken = objectMapper.readTree(changeRes.getResponse().getContentAsString()).get("token")
 				.asString();
@@ -442,6 +502,121 @@ class AuthUserAuditIntegrationTest {
 				.header(HttpHeaders.AUTHORIZATION, "Bearer " + rotatedToken))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.id").value(c1Id));
+
+		// Caretaker RBAC (now with mustChangePassword=false): DENIED 403 on User Management, Audit Trail,
+		// updating Settings, and non-health Actuator endpoints
+		mockMvc.perform(get("/api/users")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + rotatedToken))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+		mockMvc.perform(post("/api/users")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + rotatedToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of(
+						"fullName", "Sneaky",
+						"email", "sneaky@test.local",
+						"temporaryPassword", "Temp@1234!"))))
+				.andExpect(status().isForbidden());
+
+		mockMvc.perform(get("/api/audit-logs")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + rotatedToken))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+		mockMvc.perform(put("/api/settings/repair_auto_approve_limit")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + rotatedToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of("settingValue", "9999.00"))))
+				.andExpect(status().isForbidden());
+
+		mockMvc.perform(get("/actuator")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + rotatedToken))
+				.andExpect(status().isForbidden());
+
+		// Caretaker My Account (CONTRACT 3):
+		// Changing email without currentPassword -> 422 CURRENT_PASSWORD_REQUIRED
+		mockMvc.perform(put("/api/account")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + rotatedToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of(
+						"fullName", "Caretaker One",
+						"email", "C2@TEST.LOCAL"))))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("CURRENT_PASSWORD_REQUIRED"));
+
+		// Changing email with wrong currentPassword -> 422 INVALID_CURRENT_PASSWORD
+		mockMvc.perform(put("/api/account")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + rotatedToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of(
+						"fullName", "Caretaker One",
+						"email", "C2@TEST.LOCAL",
+						"currentPassword", "Wrong@1234!"))))
+				.andExpect(status().isUnprocessableContent())
+				.andExpect(jsonPath("$.code").value("INVALID_CURRENT_PASSWORD"));
+
+		// Changing email to duplicate with valid currentPassword -> 409 DUPLICATE_EMAIL
+		mockMvc.perform(put("/api/account")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + rotatedToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of(
+						"fullName", "Caretaker One",
+						"email", "C2@TEST.LOCAL",
+						"currentPassword", "Better@1234!"))))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("DUPLICATE_EMAIL"));
+
+		// Updating fullName only (unchanged email) requires no currentPassword and returns LoginResponse
+		mockMvc.perform(put("/api/account")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + rotatedToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of(
+						"fullName", "Caretaker One Renamed",
+						"email", "c1@test.local"))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.token").isNotEmpty())
+				.andExpect(jsonPath("$.expiresAt").isNotEmpty())
+				.andExpect(jsonPath("$.user.fullName").value("Caretaker One Renamed"));
+
+		// Updating email with valid currentPassword rotates tokenVersion & returns fresh LoginResponse
+		MvcResult emailChangeRes = mockMvc.perform(put("/api/account")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + rotatedToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of(
+						"fullName", "Caretaker One Renamed",
+						"email", "c1.updated@test.local",
+						"currentPassword", "Better@1234!"))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.token").isNotEmpty())
+				.andExpect(jsonPath("$.expiresAt").isNotEmpty())
+				.andExpect(jsonPath("$.user.email").value("c1.updated@test.local"))
+				.andReturn();
+
+		String postEmailChangeToken = objectMapper.readTree(emailChangeRes.getResponse().getContentAsString())
+				.get("token").asString();
+		mockMvc.perform(get("/api/account")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + rotatedToken))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("TOKEN_REVOKED"));
+		mockMvc.perform(get("/api/account")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + postEmailChangeToken))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.email").value("c1.updated@test.local"));
+
+		// Landlord updating c2's email also revokes c2's active JWT
+		String c2Token = loginAndGetToken("c2@test.local", "Temp@1234!");
+		mockMvc.perform(put("/api/users/" + c2Id)
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of(
+						"fullName", "Caretaker Two",
+						"email", "c2.updated@test.local"))))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/api/account")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + c2Token))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("TOKEN_REVOKED"));
 
 		// Users are never deleted (DELETE /api/users/{id} -> 405)
 		mockMvc.perform(delete("/api/users/" + c1Id)
@@ -636,8 +811,20 @@ class AuthUserAuditIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("SAME_AS_CURRENT_PASSWORD"));
 
-		// Own account invalid fullName -> 422 INVALID_USER_NAME; valid update creates
-		// USER_EDIT audit
+		// Change temp password first so mustChangePassword is cleared for profile update test
+		String updatedPass = "ChangedTemp@1234!";
+		MvcResult changedTempRes = mockMvc.perform(post("/api/account/change-password")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(objectMapper.writeValueAsString(Map.of(
+						"currentPassword", issuedTempPass,
+						"newPassword", updatedPass))))
+				.andExpect(status().isOk())
+				.andReturn();
+		caretakerToken = objectMapper.readTree(changedTempRes.getResponse().getContentAsString())
+				.get("token").asString();
+
+		// Own account invalid fullName -> 422 INVALID_USER_NAME; valid update returns LoginResponse
 		mockMvc.perform(put("/api/account")
 				.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 				.contentType(MediaType.APPLICATION_JSON)
@@ -654,23 +841,31 @@ class AuthUserAuditIntegrationTest {
 						"fullName", "Edited Self Name",
 						"email", "editable.caretaker@test.local"))))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.fullName").value("Edited Self Name"));
+				.andExpect(jsonPath("$.user.fullName").value("Edited Self Name"))
+				.andExpect(jsonPath("$.token").isNotEmpty())
+				.andExpect(jsonPath("$.expiresAt").isNotEmpty());
 
-		// Forgot password & reset with same current password -> 422
-		// SAME_AS_CURRENT_PASSWORD, token stays valid
-		MvcResult forgotRes = mockMvc.perform(post("/api/auth/forgot-password")
+		// Forgot password exposes no devResetToken; reset with same current password -> 422
+		mockMvc.perform(post("/api/auth/forgot-password")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(objectMapper.writeValueAsString(Map.of("email", "editable.caretaker@test.local"))))
 				.andExpect(status().isOk())
-				.andReturn();
-		String resetToken = objectMapper.readTree(forgotRes.getResponse().getContentAsString())
-				.get("devResetToken").asString();
+				.andExpect(jsonPath("$.devResetToken").doesNotExist())
+				.andExpect(jsonPath("$.devResetLink").doesNotExist());
+
+		User editableUser = userRepository.findByEmailIgnoreCase("editable.caretaker@test.local").orElseThrow();
+		String resetToken = "editable-known-reset-token-12345";
+		resetTokenRepository.save(new PasswordResetToken(
+				editableUser,
+				AuthService.hashToken(resetToken),
+				Instant.now().plus(30, ChronoUnit.MINUTES),
+				Instant.now()));
 
 		mockMvc.perform(post("/api/auth/reset-password")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content(objectMapper.writeValueAsString(Map.of(
 						"token", resetToken,
-						"newPassword", issuedTempPass))))
+						"newPassword", updatedPass))))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("SAME_AS_CURRENT_PASSWORD"));
 
@@ -689,6 +884,45 @@ class AuthUserAuditIntegrationTest {
 				.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("INVALID_DATE_RANGE"));
+	}
+
+	@Test
+	void securityHeadersAndAuthRateLimitingEnforced() throws Exception {
+		String landlordToken = loginAndGetToken(LANDLORD_EMAIL, LANDLORD_PASS);
+
+		mockMvc.perform(get("/api/account")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
+				.andExpect(status().isOk())
+				.andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"))
+				.andExpect(header().exists("Permissions-Policy"))
+				.andExpect(header().string("X-Content-Type-Options", "nosniff"))
+				.andExpect(header().string("X-Frame-Options", "DENY"));
+
+		int previousLimit = appProperties.getAuth().getRateLimit().getLoginMaxAttempts();
+		try {
+			authRateLimiter.clear();
+			appProperties.getAuth().getRateLimit().setLoginMaxAttempts(2);
+
+			for (int i = 0; i < 2; i++) {
+				mockMvc.perform(post("/api/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"email", "rate.test@test.local",
+								"password", "Wrong@123!"))))
+						.andExpect(status().isUnauthorized());
+			}
+
+			mockMvc.perform(post("/api/auth/login")
+					.contentType(MediaType.APPLICATION_JSON)
+					.content(objectMapper.writeValueAsString(Map.of(
+							"email", "rate.test@test.local",
+							"password", "Wrong@123!"))))
+					.andExpect(status().isTooManyRequests())
+					.andExpect(jsonPath("$.code").value("RATE_LIMIT_EXCEEDED"));
+		} finally {
+			appProperties.getAuth().getRateLimit().setLoginMaxAttempts(previousLimit);
+			authRateLimiter.clear();
+		}
 	}
 
 	private String loginAndGetToken(String email, String password) throws Exception {

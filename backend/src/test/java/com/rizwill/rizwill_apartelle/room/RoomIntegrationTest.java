@@ -3,6 +3,7 @@ package com.rizwill.rizwill_apartelle.room;
 import java.math.BigDecimal;
 import java.util.Map;
 
+import com.rizwill.rizwill_apartelle.Entity.Role;
 import com.rizwill.rizwill_apartelle.Entity.User;
 import com.rizwill.rizwill_apartelle.Repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -291,6 +292,72 @@ class RoomIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("OCCUPIED"))
 				.andExpect(jsonPath("$.capacity").value(2));
+	}
+
+	@Test
+	void caretakerCannotCreateOrEditRoomsButCanToggleEmptyRoomStatus() throws Exception {
+		long roomId = createRoom("Room RM-301", "SINGLE", 1, new BigDecimal("4200.00"), null);
+
+		String caretakerEmail = "room.caretaker@test.local";
+		String caretakerPass = "Care@1234!";
+		User caretaker = userRepository.findByEmailIgnoreCase(caretakerEmail).orElseGet(() -> {
+			User u = new User();
+			u.setFullName("Room Caretaker");
+			u.setEmail(caretakerEmail);
+			u.setRole(Role.CARETAKER);
+			u.setActive(true);
+			u.setMustChangePassword(false);
+			return u;
+		});
+		caretaker.setPasswordHash(passwordEncoder.encode(caretakerPass));
+		caretaker.setActive(true);
+		caretaker.setMustChangePassword(false);
+		caretaker.setFailedLoginAttempts(0);
+		caretaker.setLockedUntil(null);
+		userRepository.save(caretaker);
+
+		MvcResult loginRes = mockMvc.perform(post("/api/auth/login")
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"email", caretakerEmail,
+								"password", caretakerPass
+						))))
+				.andExpect(status().isOk())
+				.andReturn();
+		String caretakerToken = objectMapper.readTree(loginRes.getResponse().getContentAsString()).get("token").asString();
+
+		// CONTRACT 4: Caretaker cannot create or edit rooms (403 FORBIDDEN)
+		mockMvc.perform(post("/api/rooms")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"roomNumber", "Room RM-302",
+								"type", "SINGLE",
+								"capacity", 1,
+								"monthlyRate", new BigDecimal("4200.00")
+						))))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+		mockMvc.perform(put("/api/rooms/" + roomId)
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"roomNumber", "Room RM-301",
+								"type", "SINGLE",
+								"capacity", 1,
+								"monthlyRate", new BigDecimal("4500.00")
+						))))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+		// Operational status toggle remains accessible to Caretaker
+		mockMvc.perform(patch("/api/rooms/" + roomId + "/status")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("status", "UNAVAILABLE"))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.status").value("UNAVAILABLE"));
 	}
 
 	private long createRoom(String roomNumber, String type, int capacity, BigDecimal rate, String notes) throws Exception {

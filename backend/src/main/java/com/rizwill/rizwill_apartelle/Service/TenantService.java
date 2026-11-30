@@ -5,7 +5,6 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 import com.rizwill.rizwill_apartelle.Common.BusinessRuleException;
@@ -14,6 +13,7 @@ import com.rizwill.rizwill_apartelle.Common.NameNormalizer;
 import com.rizwill.rizwill_apartelle.Common.PageResponse;
 import com.rizwill.rizwill_apartelle.Common.PhoneNormalizer;
 import com.rizwill.rizwill_apartelle.Common.ResourceNotFoundException;
+import com.rizwill.rizwill_apartelle.Common.SpecUtils;
 import com.rizwill.rizwill_apartelle.Entity.Room;
 import com.rizwill.rizwill_apartelle.Repository.RoomRepository;
 import com.rizwill.rizwill_apartelle.Entity.RoomStatus;
@@ -73,22 +73,16 @@ public class TenantService {
 			List<Predicate> predicates = new ArrayList<>();
 			Join<Tenant, Room> roomJoin = root.join("room", JoinType.LEFT);
 
-			if (status != null) {
-				predicates.add(cb.equal(root.get("status"), status));
-			}
-			if (roomId != null) {
-				predicates.add(cb.equal(roomJoin.get("id"), roomId));
-			}
-			if (search != null && !search.isBlank()) {
-				String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
-				predicates.add(cb.or(
-						cb.like(cb.lower(root.get("fullName")), pattern),
-						cb.like(cb.lower(root.get("normalizedName")), pattern),
-						cb.like(cb.lower(root.get("contactNumber")), pattern),
-						cb.like(cb.lower(roomJoin.get("roomNumber")), pattern)
-				));
-			}
-			return cb.and(predicates.toArray(new Predicate[0]));
+			SpecUtils.addEqualIfPresent(predicates, cb, root.get("status"), status);
+			SpecUtils.addEqualIfPresent(predicates, cb, roomJoin.get("id"), roomId);
+			SpecUtils.addLikeAny(
+					predicates, cb, search,
+					root.get("fullName"),
+					root.get("normalizedName"),
+					root.get("contactNumber"),
+					roomJoin.get("roomNumber")
+			);
+			return SpecUtils.toPredicate(cb, predicates);
 		};
 
 		Page<Tenant> page = tenantRepository.findAll(spec, pageable);
@@ -97,7 +91,7 @@ public class TenantService {
 
 	@Transactional(readOnly = true)
 	public List<TenantDto> listActiveTenants() {
-		return tenantRepository.findByStatusOrderByFullNameAsc(TenantStatus.ACTIVE)
+		return tenantRepository.findByStatusWithRoom(TenantStatus.ACTIVE)
 				.stream()
 				.map(TenantDto::from)
 				.toList();
@@ -150,8 +144,9 @@ public class TenantService {
 
 		Room assignedRoom = null;
 		if (request.roomId() != null) {
-			assignedRoom = roomRepository.findByIdForUpdate(request.roomId())
-					.orElseThrow(() -> new ResourceNotFoundException("Room", request.roomId()));
+			assignedRoom = ResourceNotFoundException.requireFound(
+					roomRepository.findByIdForUpdate(request.roomId()), "Room", request.roomId()
+			);
 			validateRoomCanAcceptTenant(assignedRoom);
 			tenant.setRoom(assignedRoom);
 		}
@@ -210,7 +205,7 @@ public class TenantService {
 
 	@Transactional
 	public TenantDto assignRoom(Long tenantId, AssignRoomRequest request) {
-		Tenant tenant = requireTenant(tenantId);
+		Tenant tenant = requireTenantForUpdate(tenantId);
 		if (tenant.getStatus() != TenantStatus.ACTIVE) {
 			throw BusinessRuleException.unprocessable(
 					"TENANT_MOVED_OUT",
@@ -224,8 +219,9 @@ public class TenantService {
 			);
 		}
 
-		Room room = roomRepository.findByIdForUpdate(request.roomId())
-				.orElseThrow(() -> new ResourceNotFoundException("Room", request.roomId()));
+		Room room = ResourceNotFoundException.requireFound(
+				roomRepository.findByIdForUpdate(request.roomId()), "Room", request.roomId()
+		);
 		validateRoomCanAcceptTenant(room);
 
 		tenant.setRoom(room);
@@ -240,7 +236,7 @@ public class TenantService {
 
 	@Transactional
 	public TenantDto transferRoom(Long tenantId, TransferRoomRequest request) {
-		Tenant tenant = requireTenant(tenantId);
+		Tenant tenant = requireTenantForUpdate(tenantId);
 		if (tenant.getStatus() != TenantStatus.ACTIVE) {
 			throw BusinessRuleException.unprocessable(
 					"TENANT_MOVED_OUT",
@@ -266,10 +262,12 @@ public class TenantService {
 		// Lock both rooms in deterministic ID order to prevent deadlocks
 		Long firstLockId = Math.min(oldRoomId, targetRoomId);
 		Long secondLockId = Math.max(oldRoomId, targetRoomId);
-		Room firstLocked = roomRepository.findByIdForUpdate(firstLockId)
-				.orElseThrow(() -> new ResourceNotFoundException("Room", firstLockId));
-		Room secondLocked = roomRepository.findByIdForUpdate(secondLockId)
-				.orElseThrow(() -> new ResourceNotFoundException("Room", secondLockId));
+		Room firstLocked = ResourceNotFoundException.requireFound(
+				roomRepository.findByIdForUpdate(firstLockId), "Room", firstLockId
+		);
+		Room secondLocked = ResourceNotFoundException.requireFound(
+				roomRepository.findByIdForUpdate(secondLockId), "Room", secondLockId
+		);
 
 		Room oldRoom = oldRoomId.equals(firstLockId) ? firstLocked : secondLocked;
 		Room targetRoom = targetRoomId.equals(firstLockId) ? firstLocked : secondLocked;
@@ -309,7 +307,7 @@ public class TenantService {
 
 	@Transactional
 	public MoveOutResponse moveOut(Long tenantId, MoveOutRequest request) {
-		Tenant tenant = requireTenant(tenantId);
+		Tenant tenant = requireTenantForUpdate(tenantId);
 		if (tenant.getStatus() == TenantStatus.MOVED_OUT) {
 			throw BusinessRuleException.conflict(
 					"ALREADY_MOVED_OUT",
@@ -341,8 +339,9 @@ public class TenantService {
 		Tenant saved = tenantRepository.saveAndFlush(tenant);
 
 		if (historicalRoom != null) {
-			Room lockedRoom = roomRepository.findByIdForUpdate(historicalRoom.getId())
-					.orElseThrow(() -> new ResourceNotFoundException("Room", historicalRoom.getId()));
+			Room lockedRoom = ResourceNotFoundException.requireFound(
+					roomRepository.findByIdForUpdate(historicalRoom.getId()), "Room", historicalRoom.getId()
+			);
 			long remainingActive = tenantRepository.countByRoomIdAndStatus(lockedRoom.getId(), TenantStatus.ACTIVE);
 			RoomService.recalculateOccupancyStatus(lockedRoom, remainingActive);
 			roomRepository.save(lockedRoom);
@@ -462,8 +461,11 @@ public class TenantService {
 	}
 
 	private Tenant requireTenant(Long id) {
-		return tenantRepository.findById(id)
-				.orElseThrow(() -> new ResourceNotFoundException("Tenant", id));
+		return ResourceNotFoundException.requireFound(tenantRepository.findById(id), "Tenant", id);
+	}
+
+	private Tenant requireTenantForUpdate(Long id) {
+		return ResourceNotFoundException.requireFound(tenantRepository.findByIdForUpdate(id), "Tenant", id);
 	}
 
 	private static String collapseSpaces(String value) {

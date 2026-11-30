@@ -1,15 +1,13 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { Eye, EyeOff, KeyRound, Pencil, RotateCcw, Search, UserCheck, UserPlus, UserX, } from 'lucide-react';
-import { apiGet, apiPost, apiPut, ApiError, buildQueryString } from '../api/client';
+import { apiPost, apiPut, ApiError } from '../api/client';
 import { AlertBanner, AppShell, ConfirmDialog, EmptyState, FormField, LoadingState, ModalDialog, Pagination, PasswordChecklist, ResponsiveTable, StatusChip, } from '../components';
 import { useAuth } from '../context/useAuth';
+import { usePaginatedResource } from '../hooks/usePaginatedResource';
 import { formatPhDate, validateEmail, validatePasswordStrength, validatePersonName } from '../utils/format';
 const PAGE_SIZE = 15;
 export function UsersPage() {
     const { user: currentUser, updateLocalUser } = useAuth();
-    const [usersPage, setUsersPage] = useState(null);
-    const [loading, setLoading] = useState(true);
-    const [loadError, setLoadError] = useState(null);
     const [banner, setBanner] = useState(null);
     // Filters
     const [searchInput, setSearchInput] = useState('');
@@ -17,7 +15,6 @@ export function UsersPage() {
     const [roleFilter, setRoleFilter] = useState('');
     const [statusFilter, setStatusFilter] = useState('');
     const [page, setPage] = useState(0);
-    const [refreshTick, setRefreshTick] = useState(0);
     // Create caretaker modal state
     const [createOpen, setCreateOpen] = useState(false);
     const [createName, setCreateName] = useState('');
@@ -26,12 +23,14 @@ export function UsersPage() {
     const [showCreatePwd, setShowCreatePwd] = useState(false);
     const [createErrors, setCreateErrors] = useState({});
     const [creating, setCreating] = useState(false);
+    const creatingRef = useRef(false);
     // Edit account modal state
     const [editTarget, setEditTarget] = useState(null);
     const [editName, setEditName] = useState('');
     const [editEmail, setEditEmail] = useState('');
     const [editErrors, setEditErrors] = useState({});
     const [editing, setEditing] = useState(false);
+    const editingRef = useRef(false);
     // Temporary password modal state
     const [tempPwdTarget, setTempPwdTarget] = useState(null);
     const [tempPwdValue, setTempPwdValue] = useState('');
@@ -39,60 +38,26 @@ export function UsersPage() {
     const [tempPwdError, setTempPwdError] = useState(null);
     const [tempPwdFormError, setTempPwdFormError] = useState(null);
     const [issuingTempPwd, setIssuingTempPwd] = useState(false);
+    const issuingTempPwdRef = useRef(false);
     // Disable / Enable confirm state
     const [disableTarget, setDisableTarget] = useState(null);
     const [enableTarget, setEnableTarget] = useState(null);
     const [togglingStatus, setTogglingStatus] = useState(false);
-    const searchId = useId();
-    const roleId = useId();
-    const statusId = useId();
-    const createNameId = useId();
-    const createEmailId = useId();
-    const createPwdId = useId();
-    const createPwdRulesId = useId();
-    const editNameId = useId();
-    const editEmailId = useId();
-    const tempPwdId = useId();
-    const tempPwdRulesId = useId();
+    const togglingStatusRef = useRef(false);
+    const uid = useId();
     const createNameRef = useRef(null);
     const createEmailRef = useRef(null);
     const createPwdRef = useRef(null);
     const editNameRef = useRef(null);
     const editEmailRef = useRef(null);
     const tempPwdRef = useRef(null);
-    useEffect(() => {
-        let cancelled = false;
-        const qs = buildQueryString({
-            search: searchQuery || undefined,
-            role: roleFilter || undefined,
-            active: statusFilter === '' ? undefined : statusFilter === 'true',
-            page,
-            size: PAGE_SIZE,
-        });
-        apiGet(`/users${qs}`)
-            .then((data) => {
-            if (cancelled)
-                return;
-            setUsersPage(data);
-            setLoadError(null);
-        })
-            .catch((err) => {
-            if (cancelled)
-                return;
-            setLoadError(err instanceof ApiError ? err.message : 'Unable to load user accounts right now.');
-        })
-            .finally(() => {
-            if (!cancelled)
-                setLoading(false);
-        });
-        return () => {
-            cancelled = true;
-        };
-    }, [searchQuery, roleFilter, statusFilter, page, refreshTick]);
-    const reloadUsers = () => {
-        setLoading(true);
-        setRefreshTick((t) => t + 1);
-    };
+    const { data: usersPage, loading, error: loadError, reload: reloadUsers, } = usePaginatedResource('/users', {
+        search: searchQuery || undefined,
+        role: roleFilter || undefined,
+        active: statusFilter === '' ? undefined : statusFilter === 'true',
+        page,
+        size: PAGE_SIZE,
+    }, 'Unable to load user accounts right now.');
     const handleFilterSubmit = (event) => {
         event.preventDefault();
         setPage(0);
@@ -117,6 +82,8 @@ export function UsersPage() {
     };
     const handleCreateSubmit = async (event) => {
         event.preventDefault();
+        if (creatingRef.current)
+            return;
         const errs = {};
         const nameCheck = validatePersonName(createName, { requireTwoParts: false, minLength: 2, label: 'Full name' });
         const emailCheck = validateEmail(createEmail);
@@ -142,6 +109,7 @@ export function UsersPage() {
             createPwdRef.current?.focus();
             return;
         }
+        creatingRef.current = true;
         setCreating(true);
         try {
             await apiPost('/users', {
@@ -175,6 +143,7 @@ export function UsersPage() {
             }
         }
         finally {
+            creatingRef.current = false;
             setCreating(false);
         }
     };
@@ -187,7 +156,7 @@ export function UsersPage() {
     };
     const handleEditSubmit = async (event) => {
         event.preventDefault();
-        if (!editTarget)
+        if (!editTarget || editingRef.current)
             return;
         const errs = {};
         const nameCheck = validatePersonName(editName, { requireTwoParts: false, minLength: 2, label: 'Full name' });
@@ -205,6 +174,7 @@ export function UsersPage() {
             editEmailRef.current?.focus();
             return;
         }
+        editingRef.current = true;
         setEditing(true);
         try {
             const updated = await apiPut(`/users/${editTarget.id}`, {
@@ -233,6 +203,7 @@ export function UsersPage() {
             }
         }
         finally {
+            editingRef.current = false;
             setEditing(false);
         }
     };
@@ -246,7 +217,7 @@ export function UsersPage() {
     };
     const handleTempPwdSubmit = async (event) => {
         event.preventDefault();
-        if (!tempPwdTarget)
+        if (!tempPwdTarget || issuingTempPwdRef.current)
             return;
         const check = validatePasswordStrength(tempPwdValue);
         if (!tempPwdValue) {
@@ -259,6 +230,7 @@ export function UsersPage() {
             tempPwdRef.current?.focus();
             return;
         }
+        issuingTempPwdRef.current = true;
         setIssuingTempPwd(true);
         setTempPwdFormError(null);
         try {
@@ -286,13 +258,15 @@ export function UsersPage() {
             }
         }
         finally {
+            issuingTempPwdRef.current = false;
             setIssuingTempPwd(false);
         }
     };
     // --- Disable / Re-enable ---
     const handleConfirmDisable = async () => {
-        if (!disableTarget)
+        if (!disableTarget || togglingStatusRef.current)
             return;
+        togglingStatusRef.current = true;
         setTogglingStatus(true);
         try {
             await apiPost(`/users/${disableTarget.id}/disable`);
@@ -312,12 +286,14 @@ export function UsersPage() {
             });
         }
         finally {
+            togglingStatusRef.current = false;
             setTogglingStatus(false);
         }
     };
     const handleConfirmEnable = async () => {
-        if (!enableTarget)
+        if (!enableTarget || togglingStatusRef.current)
             return;
+        togglingStatusRef.current = true;
         setTogglingStatus(true);
         try {
             await apiPost(`/users/${enableTarget.id}/enable`);
@@ -334,6 +310,7 @@ export function UsersPage() {
             });
         }
         finally {
+            togglingStatusRef.current = false;
             setTogglingStatus(false);
         }
     };
@@ -354,13 +331,13 @@ export function UsersPage() {
       <search>
         <form className="filter-bar" onSubmit={handleFilterSubmit}>
           <div className="filter-field" style={{ flex: '2 1 240px' }}>
-            <label htmlFor={searchId}>Search name or email</label>
-            <input id={searchId} type="search" className="form-input" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="e.g. Maria Santos or caretaker@…"/>
+            <label htmlFor={`${uid}-search`}>Search name or email</label>
+            <input id={`${uid}-search`} type="search" className="form-input" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="e.g. Maria Santos or caretaker@…"/>
           </div>
 
           <div className="filter-field">
-            <label htmlFor={roleId}>Role</label>
-            <select id={roleId} className="form-select" value={roleFilter} onChange={(e) => {
+            <label htmlFor={`${uid}-role`}>Role</label>
+            <select id={`${uid}-role`} className="form-select" value={roleFilter} onChange={(e) => {
             setRoleFilter(e.target.value);
             setPage(0);
         }}>
@@ -371,8 +348,8 @@ export function UsersPage() {
           </div>
 
           <div className="filter-field">
-            <label htmlFor={statusId}>Status</label>
-            <select id={statusId} className="form-select" value={statusFilter} onChange={(e) => {
+            <label htmlFor={`${uid}-status`}>Status</label>
+            <select id={`${uid}-status`} className="form-select" value={statusFilter} onChange={(e) => {
             setStatusFilter(e.target.value);
             setPage(0);
         }}>
@@ -397,13 +374,13 @@ export function UsersPage() {
 
       {loadError && <AlertBanner variant="error" title="Could not load accounts" message={loadError}/>}
 
-      {loading ? (<LoadingState label="Loading user accounts"/>) : accounts.length === 0 ? (<EmptyState title="No accounts found" description={hasFilters
+      {loading ? (<LoadingState label="Loading user accounts"/>) : accounts.length === 0 ? (loadError ? null : (<EmptyState title="No accounts found" description={hasFilters
                 ? 'No accounts match your current search or filter settings.'
                 : 'Create a caretaker account so staff can log visitors, payments, and repairs.'} action={hasFilters ? (<button type="button" className="btn btn-secondary" onClick={handleClearFilters}>
                 Clear filters
               </button>) : (<button type="button" className="btn btn-primary" onClick={openCreateModal}>
                 Create account
-              </button>)}/>) : (<>
+              </button>)}/>)) : (<>
           <ResponsiveTable caption="Rizwill Apartelle staff accounts">
             <thead>
               <tr>
@@ -467,13 +444,13 @@ export function UsersPage() {
         </>)}
 
       {/* Create caretaker modal */}
-      <ModalDialog open={createOpen} onClose={() => !creating && setCreateOpen(false)} title="Create caretaker account" description="Accounts are created with Caretaker permissions and require a password change on first sign-in." lightDismiss={!creating}>
+      <ModalDialog open={createOpen} onClose={() => !creating && setCreateOpen(false)} title="Create caretaker account" description="Accounts are created with Caretaker permissions and require a password change on first sign-in." lightDismiss={!creating} busy={creating}>
         <form onSubmit={handleCreateSubmit} noValidate>
-          {createErrors.form && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
+          {createErrors.form && (<div className="mb-3">
               <AlertBanner variant="error" title="Could not create account" message={createErrors.form}/>
             </div>)}
 
-          <FormField id={createNameId} label="Full name" required error={createErrors.fullName}>
+          <FormField id={`${uid}-create-name`} label="Full name" required error={createErrors.fullName}>
             {(fieldProps) => (<input {...fieldProps} ref={createNameRef} type="text" className="form-input" value={createName} onChange={(e) => {
                 setCreateName(e.target.value);
                 if (createErrors.fullName)
@@ -481,7 +458,7 @@ export function UsersPage() {
             }} maxLength={150} required autoFocus disabled={creating}/>)}
           </FormField>
 
-          <FormField id={createEmailId} label="Email address" required error={createErrors.email}>
+          <FormField id={`${uid}-create-email`} label="Email address" required error={createErrors.email}>
             {(fieldProps) => (<input {...fieldProps} ref={createEmailRef} type="email" className="form-input" value={createEmail} onChange={(e) => {
                 setCreateEmail(e.target.value);
                 if (createErrors.email)
@@ -489,11 +466,11 @@ export function UsersPage() {
             }} inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={190} required disabled={creating}/>)}
           </FormField>
 
-          <FormField id={createPwdId} label="Temporary password" required error={createErrors.temporaryPassword}>
+          <FormField id={`${uid}-create-pwd`} label="Temporary password" required error={createErrors.temporaryPassword}>
             {(fieldProps) => (<>
-                <PasswordChecklist id={createPwdRulesId} password={createTempPwd}/>
+                <PasswordChecklist id={`${uid}-create-pwd-rules`} password={createTempPwd}/>
                 <div className="password-input-wrap">
-                  <input {...fieldProps} ref={createPwdRef} type={showCreatePwd ? 'text' : 'password'} className="form-input" value={createTempPwd} aria-describedby={[createPwdRulesId, fieldProps['aria-describedby']]
+                  <input {...fieldProps} ref={createPwdRef} type={showCreatePwd ? 'text' : 'password'} className="form-input" value={createTempPwd} aria-describedby={[`${uid}-create-pwd-rules`, fieldProps['aria-describedby']]
                 .filter(Boolean)
                 .join(' ')} onChange={(e) => {
                 setCreateTempPwd(e.target.value);
@@ -508,7 +485,7 @@ export function UsersPage() {
               </>)}
           </FormField>
 
-          <div className="button-row button-row--end" style={{ marginBlockStart: 'var(--space-4)' }}>
+          <div className="button-row button-row--end mt-4">
             <button type="button" className="btn btn-secondary" onClick={() => setCreateOpen(false)} disabled={creating}>
               Cancel
             </button>
@@ -520,13 +497,13 @@ export function UsersPage() {
       </ModalDialog>
 
       {/* Edit account modal */}
-      <ModalDialog open={Boolean(editTarget)} onClose={() => !editing && setEditTarget(null)} title="Edit account" description={editTarget ? `Updating details for ${editTarget.fullName}` : undefined} size="sm" lightDismiss={!editing}>
+      <ModalDialog open={Boolean(editTarget)} onClose={() => !editing && setEditTarget(null)} title="Edit account" description={editTarget ? `Updating details for ${editTarget.fullName}` : undefined} size="sm" lightDismiss={!editing} busy={editing}>
         <form onSubmit={handleEditSubmit} noValidate>
-          {editErrors.form && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
+          {editErrors.form && (<div className="mb-3">
               <AlertBanner variant="error" title="Update denied" message={editErrors.form}/>
             </div>)}
 
-          <FormField id={editNameId} label="Full name" required error={editErrors.fullName}>
+          <FormField id={`${uid}-edit-name`} label="Full name" required error={editErrors.fullName}>
             {(fieldProps) => (<input {...fieldProps} ref={editNameRef} type="text" className="form-input" value={editName} onChange={(e) => {
                 setEditName(e.target.value);
                 if (editErrors.fullName)
@@ -534,7 +511,7 @@ export function UsersPage() {
             }} maxLength={150} required autoFocus disabled={editing}/>)}
           </FormField>
 
-          <FormField id={editEmailId} label="Email address" required error={editErrors.email}>
+          <FormField id={`${uid}-edit-email`} label="Email address" required error={editErrors.email}>
             {(fieldProps) => (<input {...fieldProps} ref={editEmailRef} type="email" className="form-input" value={editEmail} onChange={(e) => {
                 setEditEmail(e.target.value);
                 if (editErrors.email)
@@ -542,7 +519,7 @@ export function UsersPage() {
             }} inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={190} required disabled={editing}/>)}
           </FormField>
 
-          <div className="button-row button-row--end" style={{ marginBlockStart: 'var(--space-4)' }}>
+          <div className="button-row button-row--end mt-4">
             <button type="button" className="btn btn-secondary" onClick={() => setEditTarget(null)} disabled={editing}>
               Cancel
             </button>
@@ -556,17 +533,17 @@ export function UsersPage() {
       {/* Issue temporary password modal */}
       <ModalDialog open={Boolean(tempPwdTarget)} onClose={() => !issuingTempPwd && setTempPwdTarget(null)} title="Issue temporary password" description={tempPwdTarget
             ? `Sets a new temporary password for ${tempPwdTarget.fullName} and signs out active sessions.`
-            : undefined} size="sm" lightDismiss={!issuingTempPwd}>
+            : undefined} size="sm" lightDismiss={!issuingTempPwd} busy={issuingTempPwd}>
         <form onSubmit={handleTempPwdSubmit} noValidate>
-          {tempPwdFormError && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
+          {tempPwdFormError && (<div className="mb-3">
               <AlertBanner variant="error" title="Action denied" message={tempPwdFormError}/>
             </div>)}
 
-          <FormField id={tempPwdId} label="New temporary password" required error={tempPwdError}>
+          <FormField id={`${uid}-temp-pwd`} label="New temporary password" required error={tempPwdError}>
             {(fieldProps) => (<>
-                <PasswordChecklist id={tempPwdRulesId} password={tempPwdValue}/>
+                <PasswordChecklist id={`${uid}-temp-pwd-rules`} password={tempPwdValue}/>
                 <div className="password-input-wrap">
-                  <input {...fieldProps} ref={tempPwdRef} type={showTempPwd ? 'text' : 'password'} className="form-input" value={tempPwdValue} aria-describedby={[tempPwdRulesId, fieldProps['aria-describedby']]
+                  <input {...fieldProps} ref={tempPwdRef} type={showTempPwd ? 'text' : 'password'} className="form-input" value={tempPwdValue} aria-describedby={[`${uid}-temp-pwd-rules`, fieldProps['aria-describedby']]
                 .filter(Boolean)
                 .join(' ')} onChange={(e) => {
                 setTempPwdValue(e.target.value);
@@ -580,7 +557,7 @@ export function UsersPage() {
               </>)}
           </FormField>
 
-          <div className="button-row button-row--end" style={{ marginBlockStart: 'var(--space-4)' }}>
+          <div className="button-row button-row--end mt-4">
             <button type="button" className="btn btn-secondary" onClick={() => setTempPwdTarget(null)} disabled={issuingTempPwd}>
               Cancel
             </button>

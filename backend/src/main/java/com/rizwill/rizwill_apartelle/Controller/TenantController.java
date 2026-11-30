@@ -106,7 +106,7 @@ public class TenantController {
 	@PostMapping("/{id}/move-out")
 	public MoveOutResponse moveOut(
 			@PathVariable Long id,
-			@RequestBody(required = false) MoveOutRequest request
+			@Valid @RequestBody(required = false) MoveOutRequest request
 	) {
 		return tenantService.moveOut(id, request);
 	}

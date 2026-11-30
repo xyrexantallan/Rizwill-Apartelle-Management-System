@@ -12,6 +12,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -62,11 +63,13 @@ public class RoomController {
 
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
+	@PreAuthorize("hasRole('LANDLORD')")
 	public RoomDto createRoom(@Valid @RequestBody CreateRoomRequest request) {
 		return roomService.createRoom(request);
 	}
 
 	@PutMapping("/{id}")
+	@PreAuthorize("hasRole('LANDLORD')")
 	public RoomDto updateRoom(@PathVariable Long id, @Valid @RequestBody UpdateRoomRequest request) {
 		return roomService.updateRoom(id, request);
 	}
