@@ -1009,6 +1009,19 @@
   margin-block-end: 0;
 }
 
+.form-field-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.form-field-control {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
 .form-label {
   display: inline-flex;
   align-items: center;
@@ -1040,6 +1053,12 @@
   color: var(--color-ink);
   font: inherit;
   font-size: max(1rem, 1em);
+}
+
+.form-input,
+.form-select {
+  height: var(--tap-target-min);
+  line-height: 1.25;
 }
 
 .form-input:hover:not(:disabled),
@@ -1094,6 +1113,20 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
   gap: var(--space-3);
+  align-items: start;
+}
+
+.form-grid > .form-field {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: auto auto auto;
+  grid-template-rows: subgrid;
+  row-gap: var(--space-1);
+  margin-block-end: 0;
+}
+
+.form-grid > .form-field .form-field-head {
+  align-self: end;
 }
 
 /* ==========================================================================
@@ -1102,7 +1135,7 @@
     prevent-page-scroll-under-modal-dialog)
    ========================================================================== */
 dialog.modal-dialog {
-  width: min(560px, calc(100vw - 24px));
+  width: min(560px, calc(100dvw - 24px));
   max-height: calc(100dvh - 32px);
   padding: 0;
   border: 1px solid var(--color-ruled-line);
@@ -1115,11 +1148,11 @@ dialog.modal-dialog {
 }
 
 dialog.modal-dialog--sm {
-  width: min(440px, calc(100vw - 24px));
+  width: min(440px, calc(100dvw - 24px));
 }
 
 dialog.modal-dialog--lg {
-  width: min(760px, calc(100vw - 24px));
+  width: min(760px, calc(100dvw - 24px));
 }
 
 /* MANDATORY: scope display to [open] so closed state is never overridden */
@@ -2357,4 +2390,23 @@ dialog.modal-dialog::backdrop {
   .auth-sheet {
     padding: var(--space-4);
   }
+}
+
+/* ==========================================================================
+   Desktop Workspace Optimization & Settings Grid
+   ========================================================================== */
+@media (min-width: 1024px) {
+  .app-sheet,
+  .ledger-sheet {
+    max-inline-size: 1360px;
+    margin-inline: auto;
+    width: 100%;
+  }
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+  gap: var(--space-4);
+  align-items: start;
 }

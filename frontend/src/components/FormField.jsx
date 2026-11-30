@@ -21,18 +21,22 @@ export function FormField({ id, label, required = false, hint, error, className 
         'aria-describedby': describedBy,
     };
     return (<div className={`form-field ${className}`.trim()}>
-      <label className="form-label" htmlFor={id}>
-        <span>{label}</span>
-        {required && (<span className="form-required-mark" aria-hidden="true">
-            *
+      <div className="form-field-head">
+        <label className="form-label" htmlFor={id}>
+          <span>{label}</span>
+          {required && (<span className="form-required-mark" aria-hidden="true">
+              *
+            </span>)}
+        </label>
+
+        {hint && (<span id={hintId} className="form-hint">
+            {hint}
           </span>)}
-      </label>
+      </div>
 
-      {hint && (<span id={hintId} className="form-hint">
-          {hint}
-        </span>)}
-
-      {typeof children === 'function' ? children(renderProps) : children}
+      <div className="form-field-control">
+        {typeof children === 'function' ? children(renderProps) : children}
+      </div>
 
       {error && (<div id={errorId} className="form-error">
           <AlertCircle size={15} strokeWidth={2} aria-hidden="true"/>

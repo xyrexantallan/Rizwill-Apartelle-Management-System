@@ -95,7 +95,7 @@ export function ForgotPasswordPage() {
           </div>)}
 
         <form onSubmit={handleSubmit} noValidate>
-          <FormField id={emailId} label="Account email" hint="Use the email address registered on your Landlord or Caretaker account." required error={emailError}>
+          <FormField id={emailId} label="Account email" hint="Registered account email" required error={emailError}>
             {(fieldProps) => (<input {...fieldProps} ref={emailRef} type="email" name="email" className="form-input" value={email} onChange={(e) => {
                 setEmail(e.target.value);
                 if (emailError)
