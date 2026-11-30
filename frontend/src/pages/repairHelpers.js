@@ -1,4 +1,5 @@
 import { formatPeso, formatPhYearMonth, getCurrentPhYearMonth } from '../utils/format';
+import { safeRoomStatus } from '../utils/apiHelpers';
 export const REPAIR_CATEGORY_LABELS = {
     PLUMBING: 'Plumbing',
     ELECTRICAL: 'Electrical',
@@ -54,10 +55,7 @@ export function getHistoryEventLabel(event) {
     return HISTORY_EVENT_LABELS[event] ?? event;
 }
 export function getRoomStatusSafe(status) {
-    if (status === 'OCCUPIED' || status === 'UNAVAILABLE' || status === 'AVAILABLE') {
-        return status;
-    }
-    return 'AVAILABLE';
+    return safeRoomStatus(status, 'AVAILABLE');
 }
 export function getCurrentPhMonth() {
     return getCurrentPhYearMonth();

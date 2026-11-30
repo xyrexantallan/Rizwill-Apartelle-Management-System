@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, CheckCircle2, ChevronDown, ChevronUp, Clock, RefreshCw, Settings, XCircle, } from 'lucide-react';
 import { apiGet, apiPost, ApiError } from '../api/client';
@@ -15,8 +15,10 @@ export function RepairApprovalsPage() {
     const [refreshTick, setRefreshTick] = useState(0);
     // Per-row actions & expanders
     const [approvingId, setApprovingId] = useState(null);
+    const approvingRef = useRef(false);
     const [rejectTarget, setRejectTarget] = useState(null);
     const [rejecting, setRejecting] = useState(false);
+    const rejectingRef = useRef(false);
     const [expandedHistoryIds, setExpandedHistoryIds] = useState({});
     useEffect(() => {
         let cancelled = false;
@@ -54,6 +56,9 @@ export function RepairApprovalsPage() {
         setExpandedHistoryIds((prev) => ({ ...prev, [id]: !prev[id] }));
     };
     const handleApprove = async (repair) => {
+        if (approvingRef.current || rejectingRef.current)
+            return;
+        approvingRef.current = true;
         setApprovingId(repair.id);
         setBanner(null);
         try {
@@ -71,12 +76,14 @@ export function RepairApprovalsPage() {
             });
         }
         finally {
+            approvingRef.current = false;
             setApprovingId(null);
         }
     };
     const handleConfirmReject = async (reason) => {
-        if (!rejectTarget || !reason)
+        if (!rejectTarget || !reason || rejectingRef.current || approvingRef.current)
             return;
+        rejectingRef.current = true;
         setRejecting(true);
         try {
             const roomNum = rejectTarget.roomNumber;
@@ -96,6 +103,7 @@ export function RepairApprovalsPage() {
             });
         }
         finally {
+            rejectingRef.current = false;
             setRejecting(false);
         }
     };

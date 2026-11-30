@@ -19,6 +19,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(
@@ -122,6 +123,10 @@ public class RepairRequest {
 
 	@Column(name = "history_json", columnDefinition = "TEXT")
 	private String historyJson;
+
+	@Version
+	@Column(nullable = false)
+	private Long version = 0L;
 
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
@@ -358,6 +363,10 @@ public class RepairRequest {
 
 	public void setHistoryJson(String historyJson) {
 		this.historyJson = historyJson;
+	}
+
+	public Long getVersion() {
+		return version;
 	}
 
 	public Instant getCreatedAt() {

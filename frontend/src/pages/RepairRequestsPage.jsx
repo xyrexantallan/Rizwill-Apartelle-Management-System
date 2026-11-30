@@ -106,7 +106,7 @@ function validateLimitInput(raw) {
     return undefined;
 }
 export function RepairRequestsPage() {
-    const { isLandlord } = useAuth();
+    const { isLandlord, user } = useAuth();
     const [searchParams, setSearchParams] = useSearchParams();
     // Data state
     const [repairsPage, setRepairsPage] = useState(null);
@@ -134,10 +134,12 @@ export function RepairRequestsPage() {
     const [repairForm, setRepairForm] = useState(createDefaultRepairForm);
     const [repairFormErrors, setRepairFormErrors] = useState({});
     const [savingRepair, setSavingRepair] = useState(false);
+    const savingRepairRef = useRef(false);
     // Detail modal
     const [detailRepair, setDetailRepair] = useState(null);
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailError, setDetailError] = useState(null);
+    const detailReqRef = useRef(0);
     // Dispatch modal
     const [dispatchTarget, setDispatchTarget] = useState(null);
     const [dispatchForm, setDispatchForm] = useState({
@@ -146,6 +148,7 @@ export function RepairRequestsPage() {
     });
     const [dispatchErrors, setDispatchErrors] = useState({});
     const [dispatching, setDispatching] = useState(false);
+    const dispatchingRef = useRef(false);
     // Complete modal
     const [completeTarget, setCompleteTarget] = useState(null);
     const [completeForm, setCompleteForm] = useState({
@@ -154,16 +157,20 @@ export function RepairRequestsPage() {
     });
     const [completeErrors, setCompleteErrors] = useState({});
     const [completing, setCompleting] = useState(false);
+    const completingRef = useRef(false);
     // Confirm dialogs: Cancel & Delete
     const [cancelTarget, setCancelTarget] = useState(null);
     const [cancelling, setCancelling] = useState(false);
+    const cancellingRef = useRef(false);
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [deleting, setDeleting] = useState(false);
+    const deletingRef = useRef(false);
     // Auto-approve limit modal (Landlord only)
     const [limitModalOpen, setLimitModalOpen] = useState(false);
     const [limitInput, setLimitInput] = useState('');
     const [limitError, setLimitError] = useState(null);
     const [savingLimit, setSavingLimit] = useState(false);
+    const savingLimitRef = useRef(false);
     // IDs for accessibility
     const monthFilterId = useId();
     const searchId = useId();
@@ -317,19 +324,31 @@ export function RepairRequestsPage() {
         setRepairFormErrors({});
     };
     const openDetailModal = (repair) => {
+        const reqId = ++detailReqRef.current;
         setDetailRepair(repair);
         setDetailLoading(true);
         setDetailError(null);
         apiGet(`/repairs/${repair.id}`)
             .then((fresh) => {
+            if (detailReqRef.current !== reqId)
+                return;
             setDetailRepair(fresh);
         })
             .catch((err) => {
+            if (detailReqRef.current !== reqId)
+                return;
             setDetailError(err instanceof ApiError ? err.message : 'Unable to load full repair details right now.');
         })
             .finally(() => {
-            setDetailLoading(false);
+            if (detailReqRef.current === reqId)
+                setDetailLoading(false);
         });
+    };
+    const closeDetailModal = () => {
+        detailReqRef.current += 1;
+        setDetailRepair(null);
+        setDetailLoading(false);
+        setDetailError(null);
     };
     const openDispatchModal = (repair) => {
         setDispatchTarget(repair);
@@ -376,6 +395,8 @@ export function RepairRequestsPage() {
     };
     const handleRepairFormSubmit = async (event) => {
         event.preventDefault();
+        if (savingRepairRef.current)
+            return;
         const errors = validateRepairForm(repairForm, todayIso);
         setRepairFormErrors(errors);
         if (errors.roomId) {
@@ -402,6 +423,7 @@ export function RepairRequestsPage() {
             reportedDate: repairForm.reportedDate,
             description: repairForm.description.trim(),
         };
+        savingRepairRef.current = true;
         setSavingRepair(true);
         try {
             let saved;
@@ -454,6 +476,7 @@ export function RepairRequestsPage() {
             }
         }
         finally {
+            savingRepairRef.current = false;
             setSavingRepair(false);
         }
     };
@@ -469,13 +492,14 @@ export function RepairRequestsPage() {
     };
     const handleDispatchSubmit = async (event) => {
         event.preventDefault();
-        if (!dispatchTarget)
+        if (!dispatchTarget || dispatchingRef.current)
             return;
         const errors = validateDispatchForm(dispatchForm);
         setDispatchErrors(errors);
         if (errors.repairerName || errors.repairerContact) {
             return;
         }
+        dispatchingRef.current = true;
         setDispatching(true);
         try {
             const updated = await apiPost(`/repairs/${dispatchTarget.id}/dispatch`, {
@@ -509,6 +533,7 @@ export function RepairRequestsPage() {
             }
         }
         finally {
+            dispatchingRef.current = false;
             setDispatching(false);
         }
     };
@@ -526,7 +551,7 @@ export function RepairRequestsPage() {
     };
     const handleCompleteSubmit = async (event) => {
         event.preventDefault();
-        if (!completeTarget)
+        if (!completeTarget || completingRef.current)
             return;
         const errors = validateCompleteForm(completeForm, completeTarget.reportedDate, todayIso);
         setCompleteErrors(errors);
@@ -536,6 +561,7 @@ export function RepairRequestsPage() {
         if (!isLandlord && completeVariance?.exceedsCaretakerCap) {
             return;
         }
+        completingRef.current = true;
         setCompleting(true);
         try {
             const updated = await apiPost(`/repairs/${completeTarget.id}/complete`, {
@@ -569,12 +595,14 @@ export function RepairRequestsPage() {
             }
         }
         finally {
+            completingRef.current = false;
             setCompleting(false);
         }
     };
     const handleConfirmCancel = async (reason) => {
-        if (!cancelTarget || !reason)
+        if (!cancelTarget || !reason || cancellingRef.current)
             return;
+        cancellingRef.current = true;
         setCancelling(true);
         try {
             const updated = await apiPost(`/repairs/${cancelTarget.id}/cancel`, { reason });
@@ -596,12 +624,14 @@ export function RepairRequestsPage() {
             });
         }
         finally {
+            cancellingRef.current = false;
             setCancelling(false);
         }
     };
     const handleConfirmDelete = async () => {
-        if (!deleteTarget)
+        if (!deleteTarget || deletingRef.current)
             return;
+        deletingRef.current = true;
         setDeleting(true);
         try {
             const deletedRoom = deleteTarget.roomNumber;
@@ -609,7 +639,7 @@ export function RepairRequestsPage() {
             await apiDelete(`/repairs/${deletedId}`);
             setDeleteTarget(null);
             if (detailRepair && detailRepair.id === deletedId) {
-                setDetailRepair(null);
+                closeDetailModal();
             }
             setBanner({
                 variant: 'success',
@@ -625,17 +655,21 @@ export function RepairRequestsPage() {
             });
         }
         finally {
+            deletingRef.current = false;
             setDeleting(false);
         }
     };
     const handleSaveAutoApproveLimit = async (event) => {
         event.preventDefault();
+        if (savingLimitRef.current)
+            return;
         const validationErr = validateLimitInput(limitInput);
         if (validationErr) {
             setLimitError(validationErr);
             return;
         }
         const numeric = Number(limitInput.trim());
+        savingLimitRef.current = true;
         setSavingLimit(true);
         try {
             const updated = await apiPut('/settings/repair_auto_approve_limit', {
@@ -653,6 +687,7 @@ export function RepairRequestsPage() {
             setLimitError(err instanceof ApiError ? err.message : 'Unable to update auto-approve limit right now.');
         }
         finally {
+            savingLimitRef.current = false;
             setSavingLimit(false);
         }
     };
@@ -676,6 +711,7 @@ export function RepairRequestsPage() {
     const dispatchPhoneCheck = dispatchForm.repairerContact.trim()
         ? validatePhPhone(dispatchForm.repairerContact, true)
         : null;
+    const canModifyRepair = (repair) => isLandlord || repair.reportedById === user?.id;
     const renderActionButtons = (repair, compact = true) => {
         const sizeClass = compact ? 'btn-sm' : '';
         return (<>
@@ -685,17 +721,17 @@ export function RepairRequestsPage() {
         </button>
 
         {repair.status === 'PENDING_APPROVAL' && (<>
-            <button type="button" className={`btn ${sizeClass} btn-secondary`} onClick={() => openEditModal(repair)}>
-              <Pencil size={14} aria-hidden="true"/>
-              <span>Edit</span>
-            </button>
+            {canModifyRepair(repair) && (<button type="button" className={`btn ${sizeClass} btn-secondary`} onClick={() => openEditModal(repair)}>
+                <Pencil size={14} aria-hidden="true"/>
+                <span>Edit</span>
+              </button>)}
             {isLandlord && (<button type="button" className={`btn ${sizeClass} btn-danger-outline`} onClick={() => setDeleteTarget(repair)}>
                 <Trash2 size={14} aria-hidden="true"/>
                 <span>Delete</span>
               </button>)}
           </>)}
 
-        {repair.status === 'REJECTED' && (<button type="button" className={`btn ${sizeClass} btn-primary`} onClick={() => openResubmitModal(repair)}>
+        {repair.status === 'REJECTED' && canModifyRepair(repair) && (<button type="button" className={`btn ${sizeClass} btn-primary`} onClick={() => openResubmitModal(repair)}>
             <RefreshCw size={14} aria-hidden="true"/>
             <span>Resubmit</span>
           </button>)}
@@ -863,9 +899,7 @@ export function RepairRequestsPage() {
                 : 'Nothing is broken, or nothing has been reported. New requests will appear here.'} icon={<Wrench size={32} strokeWidth={1.6}/>} action={hasFilters ? (<button type="button" className="btn btn-secondary" onClick={handleClearFilters}>
                 Clear filters
               </button>) : undefined}/>)) : (<>
-          {/* Desktop / Tablet Table */}
-          <div className="tenant-desktop-table">
-            <ResponsiveTable caption="Repair requests ledger">
+          <ResponsiveTable caption="Repair requests ledger">
               <thead>
                 <tr>
                   <th scope="col">Room</th>
@@ -886,7 +920,7 @@ export function RepairRequestsPage() {
                     <th scope="row" data-label="Room">
                       <KeyTag roomNumber={repair.roomNumber} status={getRoomStatusSafe(repair.roomStatus)} size="sm"/>
                     </th>
-                    <td data-label="Category and issue" style={{ maxWidth: '320px' }}>
+                    <td data-label="Category and issue" className="repair-issue-cell">
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
                         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
                           <span style={{ fontWeight: 600 }}>
@@ -937,45 +971,6 @@ export function RepairRequestsPage() {
                   </tr>))}
               </tbody>
             </ResponsiveTable>
-          </div>
-
-          {/* Mobile Stacked Cards (key tag left, details middle, status right) */}
-          <div className="tenant-mobile-list" aria-label="Repair requests list">
-            {items.map((repair) => (<article key={repair.id} className="tenant-mobile-card">
-                <div className="tenant-mobile-header">
-                  <KeyTag roomNumber={repair.roomNumber} status={getRoomStatusSafe(repair.roomStatus)} size="sm"/>
-                  <div className="tenant-mobile-identity">
-                    <div className="tenant-mobile-name">
-                      {repair.categoryLabel || REPAIR_CATEGORY_LABELS[repair.category]}
-                    </div>
-                    <div className="tenant-mobile-contact">
-                      {formatPhDate(repair.reportedDate)} ·{' '}
-                      <PesoAmount amount={repair.estimatedCost}/>
-                      {repair.actualCost != null && (<>
-                          {' '}
-                          (Actual <PesoAmount amount={repair.actualCost}/>)
-                        </>)}
-                    </div>
-                  </div>
-                  <StatusChip status={repair.status}/>
-                </div>
-
-                <p className="text-sm" style={{ color: 'var(--color-ink)' }}>
-                  {repair.description}
-                </p>
-
-                <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '6px' }}>
-                  <StatusChip status={repair.priority}/>
-                  {repair.autoApproved && (<span className="status-chip status-chip--neutral">Auto-approved</span>)}
-                  {repair.resubmissionCount > 0 && (<span className="status-chip status-chip--brass">
-                      Resubmitted #{repair.resubmissionCount}
-                    </span>)}
-                  {repair.repairerName && (<span className="text-sm text-muted">Repairer: {repair.repairerName}</span>)}
-                </div>
-
-                <div className="tenant-mobile-actions">{renderActionButtons(repair, true)}</div>
-              </article>))}
-          </div>
 
           {repairsPage && (<Pagination page={repairsPage.page} totalPages={repairsPage.totalPages} totalElements={repairsPage.totalElements} size={repairsPage.size} onPageChange={(nextPage) => setPage(nextPage)}/>)}
         </>)}
@@ -990,7 +985,7 @@ export function RepairRequestsPage() {
             ? 'Update the details to address the rejection reason. Prior rejection history is kept.'
             : formMode === 'edit'
                 ? 'Changes re-check the current auto-approval limit.'
-                : 'Vacant and unavailable rooms can also be logged for repairs.'} size="md" lightDismiss={false}>
+                : 'Vacant and unavailable rooms can also be logged for repairs.'} size="md" lightDismiss={false} busy={savingRepair}>
         <form onSubmit={handleRepairFormSubmit} noValidate>
           {repairFormErrors.form && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
               <AlertBanner variant="error" title="Request not saved" message={repairFormErrors.form}/>
@@ -1040,9 +1035,11 @@ export function RepairRequestsPage() {
           </div>
 
           {hasValidEstimate && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
-              <AlertBanner variant={willAutoApprove ? 'info' : 'warning'} message={willAutoApprove
-                ? `Within ${formatPeso(autoApproveLimit)} — auto-approved.`
-                : `Exceeds ${formatPeso(autoApproveLimit)} — requires Landlord approval.`}/>
+              <AlertBanner variant={formMode === 'resubmit' || !willAutoApprove ? 'warning' : 'info'} message={formMode === 'resubmit'
+                ? 'Resubmissions always require Landlord approval.'
+                : willAutoApprove
+                    ? `Within ${formatPeso(autoApproveLimit)} — auto-approved.`
+                    : `Exceeds ${formatPeso(autoApproveLimit)} — requires Landlord approval.`}/>
             </div>)}
 
           <FormField id={fDescriptionId} label="Issue description" required hint="Issue and parts/work needed" error={repairFormErrors.description}>
@@ -1064,26 +1061,26 @@ export function RepairRequestsPage() {
       </ModalDialog>
 
       {/* Repair Detail Modal */}
-      <ModalDialog open={detailRepair !== null} onClose={() => setDetailRepair(null)} title={detailRepair
+      <ModalDialog open={detailRepair !== null} onClose={closeDetailModal} title={detailRepair
             ? `${detailRepair.categoryLabel || REPAIR_CATEGORY_LABELS[detailRepair.category]} — Room ${detailRepair.roomNumber}`
             : 'Repair request details'} size="lg" footer={detailRepair ? (<div className="button-row button-row--end" style={{ width: '100%' }}>
               {detailRepair.status === 'PENDING_APPROVAL' && (<>
-                  <button type="button" className="btn btn-secondary" onClick={() => {
-                    const target = detailRepair;
-                    setDetailRepair(null);
-                    openEditModal(target);
-                }}>
-                    <Pencil size={15} aria-hidden="true"/>
-                    <span>Edit</span>
-                  </button>
+                  {canModifyRepair(detailRepair) && (<button type="button" className="btn btn-secondary" onClick={() => {
+                        const target = detailRepair;
+                        closeDetailModal();
+                        openEditModal(target);
+                    }}>
+                      <Pencil size={15} aria-hidden="true"/>
+                      <span>Edit</span>
+                    </button>)}
                   {isLandlord && (<button type="button" className="btn btn-danger-outline" onClick={() => setDeleteTarget(detailRepair)}>
                       <Trash2 size={15} aria-hidden="true"/>
                       <span>Delete</span>
                     </button>)}
                 </>)}
-              {detailRepair.status === 'REJECTED' && (<button type="button" className="btn btn-primary" onClick={() => {
+              {detailRepair.status === 'REJECTED' && canModifyRepair(detailRepair) && (<button type="button" className="btn btn-primary" onClick={() => {
                     const target = detailRepair;
-                    setDetailRepair(null);
+                    closeDetailModal();
                     openResubmitModal(target);
                 }}>
                   <RefreshCw size={15} aria-hidden="true"/>
@@ -1109,7 +1106,7 @@ export function RepairRequestsPage() {
                       <span>Cancel request</span>
                     </button>)}
                 </>)}
-              <button type="button" className="btn btn-secondary" onClick={() => setDetailRepair(null)}>
+              <button type="button" className="btn btn-secondary" onClick={closeDetailModal}>
                 Close
               </button>
             </div>) : undefined}>
@@ -1265,7 +1262,7 @@ export function RepairRequestsPage() {
                 setDispatchTarget(null);
         }} title="Dispatch repairer" description={dispatchTarget
             ? `Assign a technician for Room ${dispatchTarget.roomNumber} (${dispatchTarget.categoryLabel}).`
-            : undefined} size="sm" lightDismiss={false}>
+            : undefined} size="sm" lightDismiss={false} busy={dispatching}>
         <form onSubmit={handleDispatchSubmit} noValidate>
           {dispatchErrors.form && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
               <AlertBanner variant="error" title="Could not dispatch" message={dispatchErrors.form}/>
@@ -1308,7 +1305,7 @@ export function RepairRequestsPage() {
                 setCompleteTarget(null);
         }} title="Mark repair done" description={completeTarget
             ? `Record final cost and completion date for Room ${completeTarget.roomNumber}.`
-            : undefined} size="md" lightDismiss={false}>
+            : undefined} size="md" lightDismiss={false} busy={completing}>
         <form onSubmit={handleCompleteSubmit} noValidate>
           {completeErrors.form && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
               <AlertBanner variant="error" title="Action denied" message={completeErrors.form}/>
@@ -1407,7 +1404,7 @@ export function RepairRequestsPage() {
       {isLandlord && (<ModalDialog open={limitModalOpen} onClose={() => {
                 if (!savingLimit)
                     setLimitModalOpen(false);
-            }} title="Repair auto-approve limit" description="Requests with an estimated cost at or below this amount are approved automatically." size="sm" lightDismiss={false}>
+            }} title="Repair auto-approve limit" description="Requests with an estimated cost at or below this amount are approved automatically." size="sm" lightDismiss={false} busy={savingLimit}>
           <form onSubmit={handleSaveAutoApproveLimit} noValidate>
             <FormField id={limitFieldId} label="Auto-approve limit (₱)" required hint="0.00 = Landlord approval for all" error={limitError}>
               {(fieldProps) => (<input {...fieldProps} type="number" inputMode="decimal" step="0.01" min="0" max="1000000" className="form-input tabular-nums" value={limitInput} onChange={(e) => {
