@@ -7,11 +7,10 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
+import com.rizwill.rizwill_apartelle.Common.AuditMapBuilder;
 import com.rizwill.rizwill_apartelle.Entity.AuditAction;
 import com.rizwill.rizwill_apartelle.Entity.AuditEntityType;
 import com.rizwill.rizwill_apartelle.Dto.BlocklistEntryDto;
@@ -23,6 +22,7 @@ import com.rizwill.rizwill_apartelle.Common.NameNormalizer;
 import com.rizwill.rizwill_apartelle.Common.PageResponse;
 import com.rizwill.rizwill_apartelle.Common.PhoneNormalizer;
 import com.rizwill.rizwill_apartelle.Common.ResourceNotFoundException;
+import com.rizwill.rizwill_apartelle.Common.SpecUtils;
 import com.rizwill.rizwill_apartelle.Security.SecurityUtils;
 import com.rizwill.rizwill_apartelle.Entity.User;
 import com.rizwill.rizwill_apartelle.Entity.VisitorEntryStatus;
@@ -62,22 +62,16 @@ public class BlocklistService {
 
 	/**
 	 * Marks any temporary ACTIVE blocklist entry whose expiry date is before today (Asia/Manila)
-	 * as EXPIRED so expired entries never match visitors and cannot be edited or lifted.
+	 * as EXPIRED via a single bulk UPDATE so expired entries never match visitors and cannot be edited or lifted.
 	 */
 	@Transactional
 	public int syncExpiredEntries() {
-		LocalDate todayPh = LocalDate.now(clock);
-		List<BlocklistEntry> expired = blocklistEntryRepository
-				.findByStatusAndPermanentFalseAndExpiresAtBefore(BlocklistStatus.ACTIVE, todayPh);
-		if (expired.isEmpty()) {
-			return 0;
-		}
-		for (BlocklistEntry entry : expired) {
-			entry.setStatus(BlocklistStatus.EXPIRED);
-		}
-		blocklistEntryRepository.saveAll(expired);
-		blocklistEntryRepository.flush();
-		return expired.size();
+		return blocklistEntryRepository.markExpiredEntries(
+				BlocklistStatus.ACTIVE,
+				BlocklistStatus.EXPIRED,
+				LocalDate.now(clock),
+				clock.instant()
+		);
 	}
 
 	@Transactional
@@ -86,55 +80,71 @@ public class BlocklistService {
 		return blocklistEntryRepository.findByStatusOrderByCreatedAtDescIdDesc(BlocklistStatus.ACTIVE);
 	}
 
-	@Transactional
+	@Transactional(readOnly = true)
 	public PageResponse<BlocklistEntryDto> listEntries(
 			String nameOrSearch,
 			BlocklistStatus status,
 			BlocklistReasonCategory category,
 			Pageable pageable
 	) {
-		syncExpiredEntries();
+		LocalDate todayPh = LocalDate.now(clock);
 
 		Specification<BlocklistEntry> spec = (root, query, cb) -> {
 			List<Predicate> predicates = new ArrayList<>();
 			if (nameOrSearch != null && !nameOrSearch.isBlank()) {
 				String trimmed = nameOrSearch.trim();
-				String rawPattern = "%" + trimmed.toLowerCase(Locale.ROOT) + "%";
+				String rawPattern = SpecUtils.likePattern(trimmed);
 				String normName = NameNormalizer.normalize(trimmed);
 				String normPhone = PhoneNormalizer.normalize(trimmed);
 
 				List<Predicate> orPredicates = new ArrayList<>();
-				orPredicates.add(cb.like(cb.lower(root.get("fullName")), rawPattern));
-				orPredicates.add(cb.like(cb.lower(root.get("reason")), rawPattern));
-				orPredicates.add(cb.like(root.get("contactNumber"), rawPattern));
+				orPredicates.add(SpecUtils.likeLowerPattern(cb, root.get("fullName"), rawPattern));
+				orPredicates.add(SpecUtils.likeLowerPattern(cb, root.get("reason"), rawPattern));
+				orPredicates.add(SpecUtils.likePattern(cb, root.get("contactNumber"), rawPattern));
 				if (!normName.isEmpty()) {
-					orPredicates.add(cb.like(root.get("normalizedName"), "%" + normName + "%"));
+					orPredicates.add(SpecUtils.likePattern(cb, root.get("normalizedName"), "%" + SpecUtils.escapeLike(normName) + "%"));
 				}
 				if (normPhone != null && !normPhone.isEmpty()) {
-					orPredicates.add(cb.like(root.get("contactNumber"), "%" + normPhone + "%"));
+					orPredicates.add(SpecUtils.likePattern(cb, root.get("contactNumber"), "%" + SpecUtils.escapeLike(normPhone) + "%"));
 				}
 				predicates.add(cb.or(orPredicates.toArray(new Predicate[0])));
 			}
-			if (status != null) {
-				predicates.add(cb.equal(root.get("status"), status));
+			if (status == BlocklistStatus.ACTIVE) {
+				predicates.add(cb.equal(root.get("status"), BlocklistStatus.ACTIVE));
+				predicates.add(cb.or(
+						cb.isTrue(root.get("permanent")),
+						cb.isNull(root.get("expiresAt")),
+						cb.greaterThanOrEqualTo(root.get("expiresAt"), todayPh)
+				));
+			} else if (status == BlocklistStatus.EXPIRED) {
+				Predicate storedExpired = cb.equal(root.get("status"), BlocklistStatus.EXPIRED);
+				Predicate overdueActive = cb.and(
+						cb.equal(root.get("status"), BlocklistStatus.ACTIVE),
+						cb.isFalse(root.get("permanent")),
+						cb.lessThan(root.get("expiresAt"), todayPh)
+				);
+				predicates.add(cb.or(storedExpired, overdueActive));
+			} else {
+				SpecUtils.addEqualIfPresent(predicates, cb, root.get("status"), status);
 			}
-			if (category != null) {
-				predicates.add(cb.equal(root.get("reasonCategory"), category));
-			}
-			return cb.and(predicates.toArray(new Predicate[0]));
+			SpecUtils.addEqualIfPresent(predicates, cb, root.get("reasonCategory"), category);
+			return SpecUtils.toPredicate(cb, predicates);
 		};
 
 		Page<BlocklistEntry> page = blocklistEntryRepository.findAll(spec, pageable);
 		List<Long> ids = page.getContent().stream().map(BlocklistEntry::getId).toList();
 		Map<Long, Long> deniedCounts = loadDeniedCounts(ids);
-		return PageResponse.from(page, entry -> BlocklistEntryDto.from(entry, deniedCounts.getOrDefault(entry.getId(), 0L)));
+		return PageResponse.from(
+				page,
+				entry -> toDtoWithEffectiveStatus(entry, deniedCounts.getOrDefault(entry.getId(), 0L), todayPh)
+		);
 	}
 
-	@Transactional
+	@Transactional(readOnly = true)
 	public BlocklistEntryDto getEntry(Long id) {
-		syncExpiredEntries();
-		BlocklistEntry entry = blocklistEntryRepository.findById(id)
-				.orElseThrow(() -> new ResourceNotFoundException("BlocklistEntry", id));
+		BlocklistEntry entry = ResourceNotFoundException.requireFound(
+				blocklistEntryRepository.findById(id), "BlocklistEntry", id
+		);
 		return toDto(entry);
 	}
 
@@ -182,8 +192,9 @@ public class BlocklistService {
 	public BlocklistEntryDto updateEntry(Long id, UpdateBlocklistRequest request) {
 		syncExpiredEntries();
 
-		BlocklistEntry entry = blocklistEntryRepository.findById(id)
-				.orElseThrow(() -> new ResourceNotFoundException("BlocklistEntry", id));
+		BlocklistEntry entry = ResourceNotFoundException.requireFound(
+				blocklistEntryRepository.findById(id), "BlocklistEntry", id
+		);
 
 		if (entry.getStatus() != BlocklistStatus.ACTIVE) {
 			throw BusinessRuleException.unprocessable(
@@ -241,8 +252,9 @@ public class BlocklistService {
 	public BlocklistEntryDto liftEntry(Long id, LiftBlocklistRequest request) {
 		syncExpiredEntries();
 
-		BlocklistEntry entry = blocklistEntryRepository.findById(id)
-				.orElseThrow(() -> new ResourceNotFoundException("BlocklistEntry", id));
+		BlocklistEntry entry = ResourceNotFoundException.requireFound(
+				blocklistEntryRepository.findById(id), "BlocklistEntry", id
+		);
 
 		if (entry.getStatus() != BlocklistStatus.ACTIVE) {
 			throw BusinessRuleException.unprocessable(
@@ -267,11 +279,12 @@ public class BlocklistService {
 			);
 		}
 
-		Map<String, Object> oldValues = new LinkedHashMap<>();
-		oldValues.put("status", entry.getStatus().name());
-		oldValues.put("liftedBy", entry.getLiftedBy() != null ? entry.getLiftedBy().getFullName() : null);
-		oldValues.put("liftedAt", entry.getLiftedAt() != null ? entry.getLiftedAt().toString() : null);
-		oldValues.put("liftReason", entry.getLiftReason());
+		Map<String, Object> oldValues = AuditMapBuilder.of()
+				.put("status", entry.getStatus().name())
+				.put("liftedBy", entry.getLiftedBy() != null ? entry.getLiftedBy().getFullName() : null)
+				.put("liftedAt", entry.getLiftedAt() != null ? entry.getLiftedAt().toString() : null)
+				.put("liftReason", entry.getLiftReason())
+				.build();
 
 		entry.setStatus(BlocklistStatus.LIFTED);
 		entry.setLiftedBy(actor);
@@ -280,11 +293,12 @@ public class BlocklistService {
 
 		BlocklistEntry saved = blocklistEntryRepository.save(entry);
 
-		Map<String, Object> newValues = new LinkedHashMap<>();
-		newValues.put("status", saved.getStatus().name());
-		newValues.put("liftedBy", actor.getFullName());
-		newValues.put("liftedAt", saved.getLiftedAt().toString());
-		newValues.put("liftReason", saved.getLiftReason());
+		Map<String, Object> newValues = AuditMapBuilder.of()
+				.put("status", saved.getStatus().name())
+				.put("liftedBy", actor.getFullName())
+				.put("liftedAt", saved.getLiftedAt().toString())
+				.put("liftReason", saved.getLiftReason())
+				.build();
 
 		auditService.record(
 				actor,
@@ -305,7 +319,41 @@ public class BlocklistService {
 				entry.getId(),
 				VisitorEntryStatus.DENIED
 		);
-		return BlocklistEntryDto.from(entry, deniedCount);
+		return toDtoWithEffectiveStatus(entry, deniedCount, LocalDate.now(clock));
+	}
+
+	private BlocklistEntryDto toDtoWithEffectiveStatus(BlocklistEntry entry, long deniedCount, LocalDate todayPh) {
+		BlocklistEntryDto dto = BlocklistEntryDto.from(entry, deniedCount);
+		if (isEffectivelyExpired(entry, todayPh)) {
+			return new BlocklistEntryDto(
+					dto.id(),
+					dto.fullName(),
+					dto.normalizedName(),
+					dto.contactNumber(),
+					dto.reasonCategory(),
+					dto.reason(),
+					dto.permanent(),
+					dto.expiresAt(),
+					BlocklistStatus.EXPIRED,
+					dto.createdById(),
+					dto.createdByName(),
+					dto.liftedById(),
+					dto.liftedByName(),
+					dto.liftedAt(),
+					dto.liftReason(),
+					dto.deniedAttemptsCount(),
+					dto.createdAt(),
+					dto.updatedAt()
+			);
+		}
+		return dto;
+	}
+
+	private static boolean isEffectivelyExpired(BlocklistEntry entry, LocalDate todayPh) {
+		return entry.getStatus() == BlocklistStatus.ACTIVE
+				&& !entry.isPermanent()
+				&& entry.getExpiresAt() != null
+				&& entry.getExpiresAt().isBefore(todayPh);
 	}
 
 	private Map<Long, Long> loadDeniedCounts(Collection<Long> entryIds) {
@@ -387,13 +435,13 @@ public class BlocklistService {
 	}
 
 	private Map<String, Object> snapshotForAudit(BlocklistEntry entry) {
-		Map<String, Object> map = new LinkedHashMap<>();
-		map.put("fullName", entry.getFullName());
-		map.put("contactNumber", entry.getContactNumber());
-		map.put("reasonCategory", entry.getReasonCategory() != null ? entry.getReasonCategory().name() : null);
-		map.put("reason", entry.getReason());
-		map.put("permanent", entry.isPermanent());
-		map.put("expiresAt", entry.getExpiresAt() != null ? entry.getExpiresAt().toString() : null);
-		return map;
+		return AuditMapBuilder.of()
+				.put("fullName", entry.getFullName())
+				.put("contactNumber", entry.getContactNumber())
+				.put("reasonCategory", entry.getReasonCategory() != null ? entry.getReasonCategory().name() : null)
+				.put("reason", entry.getReason())
+				.put("permanent", entry.isPermanent())
+				.put("expiresAt", entry.getExpiresAt() != null ? entry.getExpiresAt().toString() : null)
+				.build();
 	}
 }

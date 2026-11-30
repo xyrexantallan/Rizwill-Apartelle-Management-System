@@ -4,6 +4,10 @@ import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
@@ -12,6 +16,10 @@ import com.rizwill.rizwill_apartelle.Entity.VisitorEntryStatus;
 import com.rizwill.rizwill_apartelle.Entity.VisitorLog;
 
 public interface VisitorLogRepository extends JpaRepository<VisitorLog, Long>, JpaSpecificationExecutor<VisitorLog> {
+
+	@Override
+	@EntityGraph(attributePaths = {"tenant", "recordedBy", "matchedBlocklistEntry"})
+	Page<VisitorLog> findAll(Specification<VisitorLog> spec, Pageable pageable);
 
 	long countByMatchedBlocklistEntryIdAndStatus(Long entryId, VisitorEntryStatus status);
 
@@ -48,15 +56,16 @@ public interface VisitorLogRepository extends JpaRepository<VisitorLog, Long>, J
 	@Query("""
 			SELECT v
 			FROM VisitorLog v
-			WHERE LOWER(v.visitorName) LIKE :rawPattern
-			   OR (:normPattern IS NOT NULL AND v.normalizedName LIKE :normPattern)
-			   OR (:phonePattern IS NOT NULL AND v.contactNumber IS NOT NULL AND v.contactNumber LIKE :phonePattern)
+			WHERE LOWER(v.visitorName) LIKE :rawPattern ESCAPE '\\'
+			   OR (:normPattern IS NOT NULL AND v.normalizedName LIKE :normPattern ESCAPE '\\')
+			   OR (:phonePattern IS NOT NULL AND v.contactNumber IS NOT NULL AND v.contactNumber LIKE :phonePattern ESCAPE '\\')
 			ORDER BY v.timeIn DESC, v.id DESC
 			""")
 	List<VisitorLog> findMatchingForSuggestions(
 			@Param("rawPattern") String rawPattern,
 			@Param("normPattern") String normPattern,
-			@Param("phonePattern") String phonePattern
+			@Param("phonePattern") String phonePattern,
+			Pageable pageable
 	);
 
 	@Query("""

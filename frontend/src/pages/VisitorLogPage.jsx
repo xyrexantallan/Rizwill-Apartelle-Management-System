@@ -82,28 +82,35 @@ export function VisitorLogPage() {
     const [checkIn, setCheckIn] = useState(DEFAULT_CHECKIN);
     const [checkInErrors, setCheckInErrors] = useState({});
     const [submittingCheckIn, setSubmittingCheckIn] = useState(false);
+    const submittingCheckInRef = useRef(false);
     const [checkInResult, setCheckInResult] = useState(null);
     // Autocomplete suggestions
     const [suggestions, setSuggestions] = useState([]);
     const [showSuggestions, setShowSuggestions] = useState(false);
+    const [activeSuggestionIdx, setActiveSuggestionIdx] = useState(-1);
     const [selectedPriorDenials, setSelectedPriorDenials] = useState(0);
     // Detail & edit modal
     const [detailVisitor, setDetailVisitor] = useState(null);
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailError, setDetailError] = useState(null);
+    const detailReqRef = useRef(0);
     const [editingDetail, setEditingDetail] = useState(false);
     const [editForm, setEditForm] = useState(null);
     const [editError, setEditError] = useState(null);
     const [savingEdit, setSavingEdit] = useState(false);
+    const savingEditRef = useRef(false);
     // Quick time-out & delete states
     const [timingOutId, setTimingOutId] = useState(null);
+    const timingOutRef = useRef(false);
     const [deleteTarget, setDeleteTarget] = useState(null);
     const [deleting, setDeleting] = useState(false);
+    const deletingRef = useRef(false);
     const searchId = useId();
     const fromId = useId();
     const toId = useId();
     const tenantFilterId = useId();
     const vNameId = useId();
+    const vSuggestionsId = `${vNameId}-suggestions`;
     const vPhoneId = useId();
     const vPurposeId = useId();
     const vTenantId = useId();
@@ -120,15 +127,45 @@ export function VisitorLogPage() {
     const vPurposeRef = useRef(null);
     const vTenantRef = useRef(null);
     const vIdVerifiedRef = useRef(null);
-    // Handle ?new=1 and ?denied=1 quick links
+    // Handle ?new=1 and ?denied=1 quick links (both on mount and while already mounted)
+    const newParam = searchParams.get('new');
+    const deniedParam = searchParams.get('denied');
     useEffect(() => {
-        if (searchParams.get('new') === '1' || searchParams.get('denied') === '1') {
-            const next = new URLSearchParams(searchParams);
-            next.delete('new');
-            next.delete('denied');
-            setSearchParams(next, { replace: true });
-        }
-    }, [searchParams, setSearchParams]);
+        const wantNew = newParam === '1';
+        const wantDenied = deniedParam === '1';
+        if (!wantNew && !wantDenied)
+            return;
+        let cancelled = false;
+        void Promise.resolve().then(() => {
+            if (cancelled)
+                return;
+            if (wantNew) {
+                setCheckIn(DEFAULT_CHECKIN);
+                setCheckInErrors({});
+                setCheckInResult(null);
+                setSuggestions([]);
+                setShowSuggestions(false);
+                setActiveSuggestionIdx(-1);
+                setSelectedPriorDenials(0);
+                setRecordOpen(true);
+            }
+            if (wantDenied) {
+                setDeniedOnly(true);
+                setDeniedByNameOnly(false);
+                setCurrentlyInside(false);
+                setPage(0);
+            }
+            setSearchParams((prev) => {
+                const next = new URLSearchParams(prev);
+                next.delete('new');
+                next.delete('denied');
+                return next;
+            }, { replace: true });
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [newParam, deniedParam, setSearchParams]);
     // Load visitors, summary, and active tenants
     useEffect(() => {
         let cancelled = false;
@@ -191,12 +228,16 @@ export function VisitorLogPage() {
         const timer = window.setTimeout(() => {
             apiGet(`/visitors/suggest${buildQueryString({ q })}`)
                 .then((items) => {
-                if (!cancelled)
+                if (!cancelled) {
                     setSuggestions(items);
+                    setActiveSuggestionIdx(-1);
+                }
             })
                 .catch(() => {
-                if (!cancelled)
+                if (!cancelled) {
                     setSuggestions([]);
+                    setActiveSuggestionIdx(-1);
+                }
             });
         }, 200);
         return () => {
@@ -214,16 +255,18 @@ export function VisitorLogPage() {
         setCheckInResult(null);
         setSuggestions([]);
         setShowSuggestions(false);
+        setActiveSuggestionIdx(-1);
         setSelectedPriorDenials(0);
         setRecordOpen(true);
     };
     const closeRecordModal = () => {
-        if (submittingCheckIn)
+        if (submittingCheckIn || submittingCheckInRef.current)
             return;
         setRecordOpen(false);
         setCheckInResult(null);
         setSuggestions([]);
         setShowSuggestions(false);
+        setActiveSuggestionIdx(-1);
     };
     const handleSelectSuggestion = (item) => {
         setCheckIn((prev) => ({
@@ -233,10 +276,13 @@ export function VisitorLogPage() {
         }));
         setSelectedPriorDenials(item.previouslyDeniedCount);
         setShowSuggestions(false);
+        setActiveSuggestionIdx(-1);
         setSuggestions([]);
         setCheckInErrors((prev) => ({ ...prev, visitorName: undefined, contactNumber: undefined }));
     };
     const submitCheckIn = async (proceedDespiteWarning) => {
+        if (submittingCheckInRef.current)
+            return;
         const errors = {};
         const nameRes = validatePersonName(checkIn.visitorName, {
             requireTwoParts: false,
@@ -275,6 +321,7 @@ export function VisitorLogPage() {
             vIdVerifiedRef.current?.focus();
             return;
         }
+        submittingCheckInRef.current = true;
         setSubmittingCheckIn(true);
         setCheckInErrors({});
         try {
@@ -324,6 +371,7 @@ export function VisitorLogPage() {
             }
         }
         finally {
+            submittingCheckInRef.current = false;
             setSubmittingCheckIn(false);
         }
     };
@@ -333,6 +381,9 @@ export function VisitorLogPage() {
     };
     // Quick time-out
     const handleTimeOut = async (visitorId, visitorName) => {
+        if (timingOutRef.current)
+            return;
+        timingOutRef.current = true;
         setTimingOutId(visitorId);
         try {
             const updated = await apiPost(`/visitors/${visitorId}/time-out`, {});
@@ -349,11 +400,13 @@ export function VisitorLogPage() {
             });
         }
         finally {
+            timingOutRef.current = false;
             setTimingOutId(null);
         }
     };
     // Open detail modal (loads FULL unmasked contact number)
     const openDetailModal = (visitorId) => {
+        const reqId = ++detailReqRef.current;
         setDetailLoading(true);
         setDetailError(null);
         setEditingDetail(false);
@@ -361,14 +414,28 @@ export function VisitorLogPage() {
         setEditError(null);
         apiGet(`/visitors/${visitorId}`)
             .then((detail) => {
+            if (detailReqRef.current !== reqId)
+                return;
             setDetailVisitor(detail);
         })
             .catch((err) => {
+            if (detailReqRef.current !== reqId)
+                return;
             setDetailError(err instanceof ApiError ? err.message : 'Unable to load visitor details right now.');
         })
             .finally(() => {
-            setDetailLoading(false);
+            if (detailReqRef.current === reqId)
+                setDetailLoading(false);
         });
+    };
+    const closeDetailModal = () => {
+        if (savingEdit || savingEditRef.current)
+            return;
+        detailReqRef.current += 1;
+        setDetailVisitor(null);
+        setDetailLoading(false);
+        setDetailError(null);
+        setEditingDetail(false);
     };
     const startEditingDetail = () => {
         if (!detailVisitor)
@@ -387,7 +454,7 @@ export function VisitorLogPage() {
     };
     const handleSaveDetailEdit = async (event) => {
         event.preventDefault();
-        if (!detailVisitor || !editForm)
+        if (!detailVisitor || !editForm || savingEditRef.current)
             return;
         const nameRes = validatePersonName(editForm.visitorName, {
             requireTwoParts: false,
@@ -419,6 +486,7 @@ export function VisitorLogPage() {
                 return;
             }
         }
+        savingEditRef.current = true;
         setSavingEdit(true);
         setEditError(null);
         try {
@@ -441,17 +509,20 @@ export function VisitorLogPage() {
             setEditError(err instanceof ApiError ? err.message : 'Unable to update visitor log right now.');
         }
         finally {
+            savingEditRef.current = false;
             setSavingEdit(false);
         }
     };
     const handleConfirmDelete = async () => {
-        if (!deleteTarget)
+        if (!deleteTarget || deletingRef.current)
             return;
+        deletingRef.current = true;
         setDeleting(true);
         try {
             await apiDelete(`/visitors/${deleteTarget.id}`);
             const name = deleteTarget.visitorName;
             setDeleteTarget(null);
+            detailReqRef.current += 1;
             setDetailVisitor(null);
             setBanner({ variant: 'success', message: `Visitor record deleted (${name}).` });
             reloadVisitors();
@@ -464,6 +535,7 @@ export function VisitorLogPage() {
             });
         }
         finally {
+            deletingRef.current = false;
             setDeleting(false);
         }
     };
@@ -672,7 +744,7 @@ export function VisitorLogPage() {
         </>)}
 
       {/* Record Visitor Check-In Modal */}
-      <ModalDialog open={recordOpen} onClose={closeRecordModal} title="Record visitor" description="Screens the visitor against the active blocklist before allowing entry." size="md" lightDismiss={!submittingCheckIn && checkInResult?.decision !== 'WARNING'}>
+      <ModalDialog open={recordOpen} onClose={closeRecordModal} title="Record visitor" description="Screens the visitor against the active blocklist before allowing entry." size="md" lightDismiss={!submittingCheckIn && checkInResult?.decision !== 'WARNING'} busy={submittingCheckIn}>
         {/* Full-width stamp-red DENIED panel */}
         {checkInResult?.decision === 'DENIED' && (<div className="visitor-denied-panel" role="alert">
             <div className="visitor-denied-header">
@@ -785,11 +857,17 @@ export function VisitorLogPage() {
               </div>)}
 
             <FormField id={vNameId} label="Visitor full name" required error={checkInErrors.visitorName}>
-              {(fieldProps) => (<div className="autocomplete-wrap">
-                  <input {...fieldProps} ref={vNameRef} type="text" className="form-input" value={checkIn.visitorName} onChange={(e) => {
+              {(fieldProps) => {
+                const isSuggestionsOpen = showSuggestions && suggestions.length > 0;
+                const activeOptionId = isSuggestionsOpen && activeSuggestionIdx >= 0 && activeSuggestionIdx < suggestions.length
+                    ? `${vSuggestionsId}-opt-${activeSuggestionIdx}`
+                    : undefined;
+                return (<div className="autocomplete-wrap">
+                  <input {...fieldProps} ref={vNameRef} type="text" role="combobox" aria-autocomplete="list" aria-expanded={isSuggestionsOpen} aria-controls={isSuggestionsOpen ? vSuggestionsId : undefined} aria-activedescendant={activeOptionId} className="form-input" value={checkIn.visitorName} onChange={(e) => {
                     const val = e.target.value;
                     setCheckIn((prev) => ({ ...prev, visitorName: val }));
                     setSelectedPriorDenials(0);
+                    setActiveSuggestionIdx(-1);
                     setShowSuggestions(val.trim().length >= 2);
                     if (val.trim().length < 2)
                         setSuggestions([]);
@@ -800,11 +878,43 @@ export function VisitorLogPage() {
                     if (suggestions.length > 0)
                         setShowSuggestions(true);
                 }} onBlur={() => {
-                    window.setTimeout(() => setShowSuggestions(false), 180);
+                    window.setTimeout(() => {
+                        setShowSuggestions(false);
+                        setActiveSuggestionIdx(-1);
+                    }, 180);
+                }} onKeyDown={(e) => {
+                    if (!isSuggestionsOpen) {
+                        if (e.key === 'ArrowDown' && suggestions.length > 0) {
+                            e.preventDefault();
+                            setShowSuggestions(true);
+                            setActiveSuggestionIdx(0);
+                        }
+                        return;
+                    }
+                    if (e.key === 'ArrowDown') {
+                        e.preventDefault();
+                        setActiveSuggestionIdx((idx) => (idx + 1) % suggestions.length);
+                    }
+                    else if (e.key === 'ArrowUp') {
+                        e.preventDefault();
+                        setActiveSuggestionIdx((idx) => (idx <= 0 ? suggestions.length - 1 : idx - 1));
+                    }
+                    else if (e.key === 'Enter' && activeSuggestionIdx >= 0 && activeSuggestionIdx < suggestions.length) {
+                        e.preventDefault();
+                        handleSelectSuggestion(suggestions[activeSuggestionIdx]);
+                    }
+                    else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setShowSuggestions(false);
+                        setActiveSuggestionIdx(-1);
+                    }
                 }} placeholder="Full name" autoComplete="off" maxLength={150} required autoFocus disabled={submittingCheckIn}/>
-                  {showSuggestions && suggestions.length > 0 && (<ul className="autocomplete-list" role="listbox" aria-label="Returning visitors">
-                      {suggestions.map((s) => (<li key={`${s.visitorName}-${s.contactNumber ?? ''}`} role="option">
-                          <button type="button" className="autocomplete-item-btn" onMouseDown={(e) => {
+                  {isSuggestionsOpen && (<ul id={vSuggestionsId} className="autocomplete-list" role="listbox" aria-label="Returning visitors">
+                      {suggestions.map((s, idx) => {
+                        const isActive = activeSuggestionIdx === idx;
+                        return (<li key={`${s.visitorName}-${s.contactNumber ?? ''}`} id={`${vSuggestionsId}-opt-${idx}`} role="option" aria-selected={isActive}>
+                          <button type="button" tabIndex={-1} className="autocomplete-item-btn" style={isActive ? { backgroundColor: 'var(--color-ledger-mint)' } : undefined} onMouseEnter={() => setActiveSuggestionIdx(idx)} onMouseDown={(e) => {
                             e.preventDefault();
                             handleSelectSuggestion(s);
                         }}>
@@ -816,9 +926,11 @@ export function VisitorLogPage() {
                             : ''}
                             </span>
                           </button>
-                        </li>))}
+                        </li>);
+                    })}
                     </ul>)}
-                </div>)}
+                </div>);
+            }}
             </FormField>
 
             <FormField id={vPhoneId} label="Contact number (optional)" hint="09XX or +639XX" error={checkInErrors.contactNumber}>
@@ -897,13 +1009,7 @@ export function VisitorLogPage() {
       </ModalDialog>
 
       {/* Visitor Detail & Edit Modal (FULL UNMASKED phone number) */}
-      <ModalDialog open={Boolean(detailVisitor) || detailLoading || Boolean(detailError)} onClose={() => {
-            if (savingEdit)
-                return;
-            setDetailVisitor(null);
-            setDetailError(null);
-            setEditingDetail(false);
-        }} title={detailVisitor ? detailVisitor.visitorName : 'Visitor details'} size="md" footer={detailVisitor &&
+      <ModalDialog open={Boolean(detailVisitor) || detailLoading || Boolean(detailError)} onClose={closeDetailModal} title={detailVisitor ? detailVisitor.visitorName : 'Visitor details'} size="md" busy={savingEdit} footer={detailVisitor &&
             !editingDetail && (<>
               {detailVisitor.status === 'ALLOWED' && !detailVisitor.timeOut && (<button type="button" className="btn btn-primary" disabled={timingOutId === detailVisitor.id} onClick={() => void handleTimeOut(detailVisitor.id, detailVisitor.visitorName)}>
                   <LogOut size={15} aria-hidden="true"/>
@@ -917,7 +1023,7 @@ export function VisitorLogPage() {
                   <Trash2 size={15} aria-hidden="true"/>
                   <span>Delete</span>
                 </button>)}
-              <button type="button" className="btn btn-secondary" onClick={() => setDetailVisitor(null)}>
+              <button type="button" className="btn btn-secondary" onClick={closeDetailModal}>
                 Close
               </button>
             </>)}>

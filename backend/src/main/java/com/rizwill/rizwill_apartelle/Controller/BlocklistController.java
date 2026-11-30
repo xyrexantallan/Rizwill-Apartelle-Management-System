@@ -62,6 +62,7 @@ public class BlocklistController {
 	}
 
 	@PutMapping("/{id}")
+	@PreAuthorize("hasRole('LANDLORD')")
 	public BlocklistEntryDto updateEntry(
 			@PathVariable Long id,
 			@Valid @RequestBody UpdateBlocklistRequest request

@@ -17,6 +17,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(
@@ -97,6 +98,10 @@ public class VisitorLog {
 
 	@Column(name = "warning_details", length = 500)
 	private String warningDetails;
+
+	@Version
+	@Column(nullable = false)
+	private Long version = 0L;
 
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
@@ -272,6 +277,10 @@ public class VisitorLog {
 
 	public void setWarningDetails(String warningDetails) {
 		this.warningDetails = warningDetails;
+	}
+
+	public Long getVersion() {
+		return version;
 	}
 
 	public Instant getCreatedAt() {
