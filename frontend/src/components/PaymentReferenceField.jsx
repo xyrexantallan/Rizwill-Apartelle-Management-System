@@ -25,19 +25,19 @@ export function PaymentReferenceField({
 }) {
     const [serverCheck, setServerCheck] = useState(null);
     const reqIdRef = useRef(0);
-    const trimmed = (value ?? '').trim();
+    const compactValue = (value ?? '').replace(/\s+/g, '');
 
     const clientResult = useMemo(
-        () => validatePaymentReference(method, value),
-        [method, value]
+        () => validatePaymentReference(method, compactValue),
+        [method, compactValue]
     );
 
     const requestKey = useMemo(() => {
-        if (method === 'CASH' || !clientResult.valid || !trimmed) {
+        if (method === 'CASH' || !clientResult.valid || !compactValue) {
             return '';
         }
-        return `${method}|${excludePaymentId ?? ''}|${trimmed}`;
-    }, [method, clientResult.valid, trimmed, excludePaymentId]);
+        return `${method}|${excludePaymentId ?? ''}|${compactValue}`;
+    }, [method, clientResult.valid, compactValue, excludePaymentId]);
 
     useEffect(() => {
         if (!requestKey) {
@@ -49,7 +49,7 @@ export function PaymentReferenceField({
             setServerCheck({ key: requestKey, status: 'checking', duplicate: false, message: '' });
             const qs = buildQueryString({
                 method,
-                referenceNumber: trimmed,
+                referenceNumber: compactValue,
                 excludePaymentId: excludePaymentId ?? undefined,
             });
             apiGet(`/payments/check-reference${qs}`)
@@ -87,7 +87,7 @@ export function PaymentReferenceField({
         return () => {
             window.clearTimeout(timer);
         };
-    }, [requestKey, method, trimmed, excludePaymentId]);
+    }, [requestKey, method, compactValue, excludePaymentId]);
 
     const activeServer =
         requestKey && serverCheck && serverCheck.key === requestKey ? serverCheck : null;
@@ -124,11 +124,13 @@ export function PaymentReferenceField({
 
     const hintText =
         method === 'GCASH'
-            ? '9–13 digits from GCash receipt (e.g., 1028 4931 0742 5)'
-            : '6–30 letters and digits with at least one digit (e.g., BPI-2026-441098)';
+            ? '9–35 chars (no spaces). GCash Ref. No. or InstaPay/PESONet Trace No.'
+            : '9–35 chars (no spaces). Bank Ref. No. or InstaPay/PESONet Trace No.';
 
     const placeholderText =
-        method === 'GCASH' ? 'e.g., 1028 4931 0742 5' : 'e.g., BPI-2026-441098';
+        method === 'GCASH'
+            ? 'e.g. 6028871884223'
+            : 'e.g. BPI2026441098';
 
     return (
         <FormField
@@ -143,11 +145,14 @@ export function PaymentReferenceField({
                     <input
                         {...fieldProps}
                         type="text"
-                        inputMode={method === 'GCASH' ? 'numeric' : 'text'}
+                        inputMode="text"
+                        autoCorrect="off"
+                        autoCapitalize="characters"
+                        spellCheck={false}
                         className="form-input tabular-nums"
                         placeholder={placeholderText}
-                        value={value}
-                        onChange={(e) => onChange(e.target.value)}
+                        value={compactValue}
+                        onChange={(e) => onChange(e.target.value.replace(/\s+/g, ''))}
                         onBlur={onBlur}
                         maxLength={120}
                         disabled={disabled}

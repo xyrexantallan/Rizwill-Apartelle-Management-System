@@ -544,11 +544,11 @@ class BillingIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("REFERENCE_NUMBER_REQUIRED"));
 
-		// DENIED: GCASH with letters or short digits
+		// DENIED: GCASH too short or missing digits
 		mockMvc.perform(post("/api/payments")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
-						.content(paymentPayload(billId, "1000", PaymentMethod.GCASH, "GCASH-9988", todayPh, null)))
+						.content(paymentPayload(billId, "1000", PaymentMethod.GCASH, "GC-9988", todayPh, null)))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("INVALID_GCASH_REFERENCE"));
 
@@ -560,11 +560,11 @@ class BillingIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("FAKE_REFERENCE_NUMBER"));
 
-		// DENIED: BANK_TRANSFER without digits or fake repeated pattern
+		// DENIED: BANK_TRANSFER too short / without digits / fake repeated pattern
 		mockMvc.perform(post("/api/payments")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
-						.content(paymentPayload(billId, "1000", PaymentMethod.BANK_TRANSFER, "BPI-ONLY", todayPh, null)))
+						.content(paymentPayload(billId, "1000", PaymentMethod.BANK_TRANSFER, "BPI-ONLYTEXT", todayPh, null)))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("INVALID_BANK_REFERENCE"));
 

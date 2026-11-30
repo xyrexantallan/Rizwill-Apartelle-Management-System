@@ -1356,7 +1356,7 @@ export function PaymentsPage() {
                                 {...fieldProps}
                                 type="text"
                                 className="form-input"
-                                placeholder="Optional payment note"
+                                placeholder="Optional note"
                                 value={recordForm.notes}
                                 onChange={(e) =>
                                     setRecordForm((prev) => ({ ...prev, notes: e.target.value }))
@@ -1581,7 +1581,7 @@ export function PaymentsPage() {
                             id={editReasonId}
                             label="Reason for editing"
                             required
-                            hint="Recorded in the landlord audit trail"
+                            hint="Logged in audit trail"
                             error={visibleEditError('reason')}
                         >
                             {(fieldProps) => (
@@ -1589,7 +1589,7 @@ export function PaymentsPage() {
                                     {...fieldProps}
                                     className="form-textarea"
                                     style={{ minHeight: '76px' }}
-                                    placeholder="e.g., Corrected typo in GCash reference number"
+                                    placeholder="e.g. Fixed reference number typo"
                                     value={editForm.reason}
                                     onChange={(e) => {
                                         setEditForm((prev) => ({

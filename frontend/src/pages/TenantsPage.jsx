@@ -636,7 +636,7 @@ export function TenantsPage() {
               <AlertBanner variant="error" title="Save denied" message={formErrors.form}/>
             </div>)}
 
-          <FormField id={nameId} label="Full name" hint="First and last name (letters only)." required error={formErrors.fullName}>
+          <FormField id={nameId} label="Full name" hint="First and last name" required error={formErrors.fullName}>
             {(fieldProps) => (<input {...fieldProps} ref={nameRef} type="text" className="form-input" value={form.fullName} onChange={(e) => updateFormField('fullName', e.target.value)} onBlur={() => {
                 if (form.fullName.trim()) {
                     const res = validatePersonName(form.fullName, { requireTwoParts: true, label: 'Full name' });
@@ -649,7 +649,7 @@ export function TenantsPage() {
           </FormField>
 
           <div className="form-grid">
-            <FormField id={contactId} label="Mobile number" hint="PH mobile format: 09XXXXXXXXX or +639XXXXXXXXX." required error={formErrors.contactNumber}>
+            <FormField id={contactId} label="Mobile number" hint="09XXXXXXXXX or +639XXXXXXXXX" required error={formErrors.contactNumber}>
               {(fieldProps) => (<input {...fieldProps} ref={contactRef} type="tel" inputMode="tel" className="form-input tabular-nums" value={form.contactNumber} onChange={(e) => updateFormField('contactNumber', e.target.value)} onBlur={() => {
                 const res = validatePhPhone(form.contactNumber, true);
                 setFormErrors((prev) => ({
@@ -665,7 +665,7 @@ export function TenantsPage() {
           </div>
 
           <div className="form-grid">
-            <FormField id={emNameId} label="Emergency contact name" hint="Optional; provide both name and mobile together." error={formErrors.emergencyContactName}>
+            <FormField id={emNameId} label="Emergency contact name" hint="Optional (with mobile)" error={formErrors.emergencyContactName}>
               {(fieldProps) => (<input {...fieldProps} ref={emNameRef} type="text" className="form-input" value={form.emergencyContactName} onChange={(e) => updateFormField('emergencyContactName', e.target.value)} onBlur={() => {
                 if (form.emergencyContactName.trim()) {
                     const res = validatePersonName(form.emergencyContactName, { requireTwoParts: false, label: 'Emergency contact name' });
@@ -677,7 +677,7 @@ export function TenantsPage() {
             }} maxLength={150} disabled={saving}/>)}
             </FormField>
 
-            <FormField id={emPhoneId} label="Emergency contact mobile" hint="Must differ from tenant's own mobile." error={formErrors.emergencyContactNumber}>
+            <FormField id={emPhoneId} label="Emergency contact mobile" hint="Must differ from tenant mobile" error={formErrors.emergencyContactNumber}>
               {(fieldProps) => (<input {...fieldProps} ref={emPhoneRef} type="tel" inputMode="tel" className="form-input tabular-nums" value={form.emergencyContactNumber} onChange={(e) => updateFormField('emergencyContactNumber', e.target.value)} onBlur={() => {
                 if (form.emergencyContactNumber.trim()) {
                     const res = validatePhPhone(form.emergencyContactNumber, false);
@@ -695,7 +695,7 @@ export function TenantsPage() {
             </FormField>
           </div>
 
-          {modalMode === 'register' && (<FormField id={roomSelectId} label="Assign room (optional)" hint="Select an available room now, or leave unassigned to assign later." error={formErrors.roomId}>
+          {modalMode === 'register' && (<FormField id={roomSelectId} label="Assign room (optional)" hint="Optional — assign now or later" error={formErrors.roomId}>
               {(fieldProps) => (<select {...fieldProps} className="form-select" value={form.roomId} onChange={(e) => updateFormField('roomId', e.target.value)} disabled={saving}>
                   <option value="">Leave unassigned for now</option>
                   {selectableAvailableRooms.map((r) => (<option key={r.id} value={String(r.id)}>
