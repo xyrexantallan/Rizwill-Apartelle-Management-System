@@ -1,9 +1,10 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { AppLayout, AppShell } from './components';
+import { AppLayout } from './components';
 import { AuthProvider, RequireAuth, RequireLandlord } from './context/AuthContext';
 import { AuditTrailPage } from './pages/AuditTrailPage';
 import { BillingPage } from './pages/BillingPage';
 import { BlocklistPage } from './pages/BlocklistPage';
+import { DashboardPage } from './pages/DashboardPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { LoginPage } from './pages/LoginPage';
 import { MyAccountPage } from './pages/MyAccountPage';
@@ -32,7 +33,7 @@ export function App() {
           <Route element={<RequireAuth>
                 <AppLayout />
               </RequireAuth>}>
-            <Route path="/dashboard" element={<AppShell title="Today at Rizwill" subtitle="Module under development"><p className="text-muted">Feature modules are added incrementally by card.</p></AppShell>}/>
+            <Route path="/dashboard" element={<DashboardPage />}/>
             <Route path="/rooms" element={<RoomsPage />}/>
             <Route path="/tenants" element={<TenantsPage />}/>
             <Route path="/tenants/:id/statement" element={<TenantStatementPage />}/>
@@ -42,11 +43,17 @@ export function App() {
             <Route path="/payments" element={<PaymentsPage />}/>
             <Route path="/payments/:id/receipt" element={<ReceiptPage />}/>
             <Route path="/repairs" element={<RepairRequestsPage />}/>
-            <Route path="/repairs/approvals" element={<RequireLandlord><RepairApprovalsPage /></RequireLandlord>}/>
+            <Route path="/repairs/approvals" element={<RequireLandlord>
+                  <RepairApprovalsPage />
+                </RequireLandlord>}/>
             <Route path="/visitors" element={<VisitorLogPage />}/>
             <Route path="/blocklist" element={<BlocklistPage />}/>
-            <Route path="/users" element={<RequireLandlord><UsersPage /></RequireLandlord>}/>
-            <Route path="/audit" element={<RequireLandlord><AuditTrailPage /></RequireLandlord>}/>
+            <Route path="/users" element={<RequireLandlord>
+                  <UsersPage />
+                </RequireLandlord>}/>
+            <Route path="/audit" element={<RequireLandlord>
+                  <AuditTrailPage />
+                </RequireLandlord>}/>
             <Route path="/account" element={<MyAccountPage />}/>
           </Route>
 
