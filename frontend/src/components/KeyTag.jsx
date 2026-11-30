@@ -4,7 +4,8 @@ const STATUS_DESCRIPTIONS = {
     UNAVAILABLE: 'Unavailable',
 };
 export function KeyTag({ roomNumber, status, size = 'md', subtitle, holeBg = 'paper', selected = false, onClick, className = '', ariaLabel, }) {
-    const variantClass = `key-tag--${status.toLowerCase()}`;
+    const normalizedStatus = (status ?? 'OCCUPIED').toUpperCase();
+    const variantClass = `key-tag--${(status ?? 'OCCUPIED').toLowerCase()}`;
     const sizeClass = `key-tag--${size}`;
     const holeClass = `key-tag--hole-${holeBg}`;
     const classes = [
@@ -19,7 +20,7 @@ export function KeyTag({ roomNumber, status, size = 'md', subtitle, holeBg = 'pa
         .filter(Boolean)
         .join(' ');
     const content = (<>
-      {status === 'UNAVAILABLE' && (<svg className="key-tag-strike" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
+      {normalizedStatus === 'UNAVAILABLE' && (<svg className="key-tag-strike" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
           <line x1="0" y1="40" x2="100" y2="0"/>
         </svg>)}
       <span className="key-tag-hole" aria-hidden="true"/>
@@ -29,8 +30,9 @@ export function KeyTag({ roomNumber, status, size = 'md', subtitle, holeBg = 'pa
       </span>
     </>);
     if (onClick) {
+        const statusLabel = STATUS_DESCRIPTIONS[normalizedStatus] ?? normalizedStatus;
         return (<button type="button" className={classes} onClick={onClick} aria-pressed={selected || undefined} aria-label={ariaLabel ??
-                `Room ${roomNumber}, ${STATUS_DESCRIPTIONS[status]}${subtitle ? `, ${subtitle}` : ''}`}>
+                `Room ${roomNumber}, ${statusLabel}${subtitle ? `, ${subtitle}` : ''}`}>
         {content}
       </button>);
     }

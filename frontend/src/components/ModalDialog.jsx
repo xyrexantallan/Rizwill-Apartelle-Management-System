@@ -95,9 +95,9 @@ export function ModalDialog({ open, onClose, title, description, size = 'md', li
       {open && (<>
           <div className="modal-header">
             <div>
-              <h1 id={titleId} className="modal-title">
+              <h2 id={titleId} className="modal-title">
                 {title}
-              </h1>
+              </h2>
               {description && (<p id={descId} className="modal-description">
                   {description}
                 </p>)}

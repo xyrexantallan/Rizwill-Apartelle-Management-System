@@ -5,12 +5,15 @@ import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
+import jakarta.persistence.LockTimeoutException;
 import jakarta.persistence.OptimisticLockException;
+import jakarta.persistence.PessimisticLockException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -102,6 +105,22 @@ public class GlobalExceptionHandler {
 				HttpStatus.CONFLICT,
 				"CONCURRENT_MODIFICATION",
 				"This record was modified by another user. Please refresh and try again.",
+				Map.of(),
+				Map.of()
+		);
+	}
+
+	@ExceptionHandler({
+			PessimisticLockingFailureException.class,
+			PessimisticLockException.class,
+			LockTimeoutException.class
+	})
+	public ResponseEntity<ErrorResponse> handlePessimisticLock(Exception ex) {
+		log.warn("Lock acquisition conflict: {}", ex.getMessage());
+		return build(
+				HttpStatus.CONFLICT,
+				"LOCK_CONFLICT",
+				"This record is currently being updated by another request. Please try again.",
 				Map.of(),
 				Map.of()
 		);

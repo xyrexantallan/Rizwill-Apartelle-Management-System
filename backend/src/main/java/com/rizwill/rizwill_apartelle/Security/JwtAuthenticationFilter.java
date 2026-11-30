@@ -16,6 +16,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -61,7 +62,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
 		String token = authHeader.substring(BEARER_PREFIX.length()).trim();
 		if (token.isEmpty()) {
-			writeUnauthorized(response, "INVALID_TOKEN", "Invalid authentication token.");
+			writeJsonError(response, HttpStatus.UNAUTHORIZED, "INVALID_TOKEN", "Invalid authentication token.");
 			return;
 		}
 
@@ -73,23 +74,32 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 			userId = jwtService.extractUserId(claims);
 			tokenVersion = jwtService.extractTokenVersion(claims);
 		} catch (JwtException | IllegalArgumentException ex) {
-			writeUnauthorized(response, "INVALID_TOKEN", "Session expired or invalid. Please log in again.");
+			writeJsonError(response, HttpStatus.UNAUTHORIZED, "INVALID_TOKEN", "Session expired or invalid. Please log in again.");
 			return;
 		}
 
 		Optional<User> userOpt = userRepository.findById(userId);
 		if (userOpt.isEmpty()) {
-			writeUnauthorized(response, "UNAUTHORIZED", "User account no longer exists.");
+			writeJsonError(response, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "User account no longer exists.");
 			return;
 		}
 
 		User user = userOpt.get();
 		if (!user.isActive()) {
-			writeUnauthorized(response, "ACCOUNT_DISABLED", "Your account has been disabled. Contact the Landlord.");
+			writeJsonError(response, HttpStatus.UNAUTHORIZED, "ACCOUNT_DISABLED", "Your account has been disabled. Contact the Landlord.");
 			return;
 		}
 		if (user.getTokenVersion() != tokenVersion) {
-			writeUnauthorized(response, "TOKEN_REVOKED", "Your session has ended. Please log in again.");
+			writeJsonError(response, HttpStatus.UNAUTHORIZED, "TOKEN_REVOKED", "Your session has ended. Please log in again.");
+			return;
+		}
+		if (user.isMustChangePassword() && !isAllowedWhenPasswordChangeRequired(request)) {
+			writeJsonError(
+					response,
+					HttpStatus.FORBIDDEN,
+					"PASSWORD_CHANGE_REQUIRED",
+					"You must change your temporary password before continuing."
+			);
 			return;
 		}
 
@@ -102,12 +112,34 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 		filterChain.doFilter(request, response);
 	}
 
-	private void writeUnauthorized(HttpServletResponse response, String code, String message) throws IOException {
+	private static boolean isAllowedWhenPasswordChangeRequired(HttpServletRequest request) {
+		String method = request.getMethod();
+		String path = resolveApplicationPath(request);
+		return (HttpMethod.GET.matches(method) && "/api/account".equals(path))
+				|| (HttpMethod.POST.matches(method) && "/api/account/change-password".equals(path))
+				|| (HttpMethod.POST.matches(method) && "/api/auth/logout".equals(path));
+	}
+
+	private static String resolveApplicationPath(HttpServletRequest request) {
+		String uri = request.getRequestURI();
+		String contextPath = request.getContextPath();
+		if (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)) {
+			return uri.substring(contextPath.length());
+		}
+		return uri;
+	}
+
+	private void writeJsonError(
+			HttpServletResponse response,
+			HttpStatus status,
+			String code,
+			String message
+	) throws IOException {
 		SecurityContextHolder.clearContext();
-		response.setStatus(HttpStatus.UNAUTHORIZED.value());
+		response.setStatus(status.value());
 		response.setContentType(MediaType.APPLICATION_JSON_VALUE);
 		ErrorResponse body = new ErrorResponse(
-				HttpStatus.UNAUTHORIZED.value(),
+				status.value(),
 				code,
 				message,
 				Map.of(),

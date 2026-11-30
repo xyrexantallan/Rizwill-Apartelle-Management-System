@@ -1,5 +1,7 @@
 package com.rizwill.rizwill_apartelle.Common;
 
+import java.util.Optional;
+
 public class ResourceNotFoundException extends RuntimeException {
 
 	private final String code;
@@ -21,5 +23,9 @@ public class ResourceNotFoundException extends RuntimeException {
 
 	public String getCode() {
 		return code;
+	}
+
+	public static <T> T requireFound(Optional<T> opt, String resourceName, Object id) {
+		return opt.orElseThrow(() -> new ResourceNotFoundException(resourceName, id));
 	}
 }

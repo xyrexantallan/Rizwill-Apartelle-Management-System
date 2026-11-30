@@ -1,8 +1,9 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { Suspense, createContext, useContext, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { AlertCircle, Banknote, BedDouble, CheckSquare, ClipboardCheck, FileText, History, LayoutDashboard, LogOut, Menu, Receipt, Settings, ShieldBan, UserCircle, Users, Wrench, } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
-import { getTodayPhDisplay } from '../utils/format';
+import { getTodayPhDisplay, getTodayPhIso } from '../utils/format';
+import { LoadingState } from './LoadingState';
 import { ModalDialog } from './ModalDialog';
 const AppLayoutContext = createContext(false);
 const NAV_GROUPS = [
@@ -154,11 +155,11 @@ function ShellChrome({ children }) {
         <div className="more-drawer-list">
           <div className="more-drawer-group">
             <div className="more-drawer-heading">Rooms and tenants</div>
-            <Link to="/rooms" className="more-drawer-link">
+            <Link to="/rooms" className="more-drawer-link" onClick={() => setMoreOpenedAt(null)}>
               <BedDouble size={18} aria-hidden="true"/>
               <span>Rooms</span>
             </Link>
-            <Link to="/tenants" className="more-drawer-link">
+            <Link to="/tenants" className="more-drawer-link" onClick={() => setMoreOpenedAt(null)}>
               <Users size={18} aria-hidden="true"/>
               <span>Tenants</span>
             </Link>
@@ -166,11 +167,11 @@ function ShellChrome({ children }) {
 
           <div className="more-drawer-group">
             <div className="more-drawer-heading">Billing</div>
-            <Link to="/billing" className="more-drawer-link">
+            <Link to="/billing" className="more-drawer-link" onClick={() => setMoreOpenedAt(null)}>
               <FileText size={18} aria-hidden="true"/>
               <span>Billing</span>
             </Link>
-            <Link to="/billing/overdue" className="more-drawer-link">
+            <Link to="/billing/overdue" className="more-drawer-link" onClick={() => setMoreOpenedAt(null)}>
               <AlertCircle size={18} aria-hidden="true"/>
               <span>Overdue bills</span>
             </Link>
@@ -178,7 +179,7 @@ function ShellChrome({ children }) {
 
           {isLandlord && (<div className="more-drawer-group">
               <div className="more-drawer-heading">Repairs</div>
-              <Link to="/repairs/approvals" className="more-drawer-link">
+              <Link to="/repairs/approvals" className="more-drawer-link" onClick={() => setMoreOpenedAt(null)}>
                 <CheckSquare size={18} aria-hidden="true"/>
                 <span>Repair approvals</span>
               </Link>
@@ -186,7 +187,7 @@ function ShellChrome({ children }) {
 
           <div className="more-drawer-group">
             <div className="more-drawer-heading">Visitors</div>
-            <Link to="/blocklist" className="more-drawer-link">
+            <Link to="/blocklist" className="more-drawer-link" onClick={() => setMoreOpenedAt(null)}>
               <ShieldBan size={18} aria-hidden="true"/>
               <span>Blocklist</span>
             </Link>
@@ -194,15 +195,15 @@ function ShellChrome({ children }) {
 
           {isLandlord && (<div className="more-drawer-group">
               <div className="more-drawer-heading">Administration</div>
-              <Link to="/users" className="more-drawer-link">
+              <Link to="/users" className="more-drawer-link" onClick={() => setMoreOpenedAt(null)}>
                 <Users size={18} aria-hidden="true"/>
                 <span>User management</span>
               </Link>
-              <Link to="/audit" className="more-drawer-link">
+              <Link to="/audit" className="more-drawer-link" onClick={() => setMoreOpenedAt(null)}>
                 <History size={18} aria-hidden="true"/>
                 <span>Audit trail</span>
               </Link>
-              <Link to="/settings" className="more-drawer-link">
+              <Link to="/settings" className="more-drawer-link" onClick={() => setMoreOpenedAt(null)}>
                 <Settings size={18} aria-hidden="true"/>
                 <span>Settings</span>
               </Link>
@@ -210,7 +211,7 @@ function ShellChrome({ children }) {
 
           <div className="more-drawer-group">
             <div className="more-drawer-heading">Account</div>
-            <Link to="/account" className="more-drawer-link">
+            <Link to="/account" className="more-drawer-link" onClick={() => setMoreOpenedAt(null)}>
               <UserCircle size={18} aria-hidden="true"/>
               <span>My account</span>
             </Link>
@@ -226,7 +227,9 @@ function ShellChrome({ children }) {
 export function AppLayout() {
     return (<AppLayoutContext.Provider value={true}>
       <ShellChrome>
-        <Outlet />
+        <Suspense fallback={<div className="app-sheet"><LoadingState label="Loading page"/></div>}>
+          <Outlet />
+        </Suspense>
       </ShellChrome>
     </AppLayoutContext.Provider>);
 }
@@ -247,7 +250,7 @@ export function AppShell({ title, subtitle, headerActions, children, }) {
         </div>
 
         <div className="sheet-header-meta">
-          <time className="sheet-today-date">{todayDisplay}</time>
+          <time className="sheet-today-date" dateTime={getTodayPhIso()}>{todayDisplay}</time>
           {headerActions && <div className="sheet-header-actions">{headerActions}</div>}
         </div>
       </header>

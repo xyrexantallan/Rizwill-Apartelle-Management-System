@@ -1,17 +1,17 @@
 package com.rizwill.rizwill_apartelle.Service;
 
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
+import com.rizwill.rizwill_apartelle.Common.AuditMapBuilder;
 import com.rizwill.rizwill_apartelle.Entity.AuditAction;
 import com.rizwill.rizwill_apartelle.Entity.AuditEntityType;
 import com.rizwill.rizwill_apartelle.Common.BusinessRuleException;
 import com.rizwill.rizwill_apartelle.Common.NameNormalizer;
 import com.rizwill.rizwill_apartelle.Common.PageResponse;
 import com.rizwill.rizwill_apartelle.Common.ResourceNotFoundException;
+import com.rizwill.rizwill_apartelle.Common.SpecUtils;
 import com.rizwill.rizwill_apartelle.Security.JwtService;
 import com.rizwill.rizwill_apartelle.Dto.ChangePasswordRequest;
 import com.rizwill.rizwill_apartelle.Dto.CreateUserRequest;
@@ -55,20 +55,10 @@ public class UserService {
 	public PageResponse<UserDto> listUsers(String search, Role role, Boolean active, Pageable pageable) {
 		Specification<User> spec = (root, query, cb) -> {
 			List<Predicate> predicates = new ArrayList<>();
-			if (role != null) {
-				predicates.add(cb.equal(root.get("role"), role));
-			}
-			if (active != null) {
-				predicates.add(cb.equal(root.get("active"), active));
-			}
-			if (search != null && !search.isBlank()) {
-				String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
-				predicates.add(cb.or(
-						cb.like(cb.lower(root.get("fullName")), pattern),
-						cb.like(cb.lower(root.get("email")), pattern)
-				));
-			}
-			return cb.and(predicates.toArray(new Predicate[0]));
+			SpecUtils.addEqualIfPresent(predicates, cb, root.get("role"), role);
+			SpecUtils.addEqualIfPresent(predicates, cb, root.get("active"), active);
+			SpecUtils.addLikeAny(predicates, cb, search, root.get("fullName"), root.get("email"));
+			return SpecUtils.toPredicate(cb, predicates);
 		};
 		Page<User> page = userRepository.findAll(spec, pageable);
 		return PageResponse.from(page, UserDto::from);
@@ -119,8 +109,12 @@ public class UserService {
 			throw BusinessRuleException.conflict("DUPLICATE_EMAIL", "Another account already uses this email.");
 		}
 		Map<String, Object> before = userSnapshot(target);
+		boolean emailChanged = !email.equals(target.getEmail());
 		target.setFullName(fullName);
 		target.setEmail(email);
+		if (emailChanged) {
+			target.incrementTokenVersion();
+		}
 		User saved = userRepository.save(target);
 
 		auditService.record(
@@ -231,16 +225,38 @@ public class UserService {
 	}
 
 	@Transactional
-	public UserDto updateMyAccount(User currentUser, UpdateAccountRequest request) {
+	public LoginResponse updateMyAccount(User currentUser, UpdateAccountRequest request) {
 		User managed = requireUser(currentUser.getId());
 		String fullName = validateFullName(request.fullName());
 		String email = normalizeEmail(request.email());
+		boolean emailChanged = !email.equals(managed.getEmail());
+
+		if (emailChanged) {
+			if (request.currentPassword() == null || request.currentPassword().isBlank()) {
+				throw BusinessRuleException.unprocessable(
+						"CURRENT_PASSWORD_REQUIRED",
+						"Current password is required when changing your email address."
+				);
+			}
+			if (PasswordValidator.exceedsMaxBytes(request.currentPassword())
+					|| !passwordEncoder.matches(request.currentPassword(), managed.getPasswordHash())) {
+				throw BusinessRuleException.unprocessable(
+						"INVALID_CURRENT_PASSWORD",
+						"Current password is incorrect."
+				);
+			}
+		}
+
 		if (userRepository.existsByEmailIgnoreCaseAndIdNot(email, managed.getId())) {
 			throw BusinessRuleException.conflict("DUPLICATE_EMAIL", "Another account already uses this email.");
 		}
+
 		Map<String, Object> before = userSnapshot(managed);
 		managed.setFullName(fullName);
 		managed.setEmail(email);
+		if (emailChanged) {
+			managed.incrementTokenVersion();
+		}
 		User saved = userRepository.save(managed);
 
 		auditService.record(
@@ -252,13 +268,15 @@ public class UserService {
 				before,
 				userSnapshot(saved)
 		);
-		return UserDto.from(saved);
+		JwtService.TokenResult issued = jwtService.issueToken(saved);
+		return new LoginResponse(issued.token(), issued.expiresAt(), UserDto.from(saved));
 	}
 
 	@Transactional
 	public LoginResponse changeMyPassword(User currentUser, ChangePasswordRequest request) {
 		User managed = requireUser(currentUser.getId());
-		if (!passwordEncoder.matches(request.currentPassword(), managed.getPasswordHash())) {
+		if (PasswordValidator.exceedsMaxBytes(request.currentPassword())
+				|| !passwordEncoder.matches(request.currentPassword(), managed.getPasswordHash())) {
 			throw BusinessRuleException.unprocessable(
 					"INVALID_CURRENT_PASSWORD",
 					"Current password is incorrect."
@@ -277,8 +295,18 @@ public class UserService {
 		managed.incrementTokenVersion();
 		User saved = userRepository.save(managed);
 
-		String newToken = jwtService.generateToken(saved);
-		return new LoginResponse(newToken, UserDto.from(saved));
+		auditService.record(
+				saved,
+				AuditAction.PASSWORD_CHANGE,
+				AuditEntityType.USER,
+				saved.getId(),
+				"Changed own account password (" + saved.getEmail() + ")",
+				null,
+				Map.of("mustChangePassword", false)
+		);
+
+		JwtService.TokenResult issued = jwtService.issueToken(saved);
+		return new LoginResponse(issued.token(), issued.expiresAt(), UserDto.from(saved));
 	}
 
 	private static String validateFullName(String rawName) {
@@ -294,19 +322,18 @@ public class UserService {
 	}
 
 	private User requireUser(Long id) {
-		return userRepository.findById(id)
-				.orElseThrow(() -> new ResourceNotFoundException("User", id));
+		return ResourceNotFoundException.requireFound(userRepository.findById(id), "User", id);
 	}
 
 	private static Map<String, Object> userSnapshot(User user) {
-		Map<String, Object> map = new LinkedHashMap<>();
-		map.put("id", user.getId());
-		map.put("fullName", user.getFullName());
-		map.put("email", user.getEmail());
-		map.put("role", user.getRole().name());
-		map.put("active", user.isActive());
-		map.put("mustChangePassword", user.isMustChangePassword());
-		return map;
+		return AuditMapBuilder.of()
+				.put("id", user.getId())
+				.put("fullName", user.getFullName())
+				.put("email", user.getEmail())
+				.put("role", user.getRole().name())
+				.put("active", user.isActive())
+				.put("mustChangePassword", user.isMustChangePassword())
+				.build();
 	}
 
 	private static String normalizeEmail(String email) {

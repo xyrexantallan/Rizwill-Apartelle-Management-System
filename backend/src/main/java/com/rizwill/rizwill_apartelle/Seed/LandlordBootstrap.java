@@ -53,7 +53,7 @@ public class LandlordBootstrap implements ApplicationRunner {
 		landlord.setPasswordHash(passwordEncoder.encode(cfg.getPassword()));
 		landlord.setRole(Role.LANDLORD);
 		landlord.setActive(true);
-		landlord.setMustChangePassword(false);
+		landlord.setMustChangePassword(cfg.isMustChangePassword());
 		userRepository.save(landlord);
 		log.info("Bootstrapped initial Landlord account for {}", landlord.getEmail());
 	}

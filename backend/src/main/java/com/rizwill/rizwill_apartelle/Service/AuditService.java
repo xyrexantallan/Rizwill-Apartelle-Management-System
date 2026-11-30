@@ -1,15 +1,12 @@
 package com.rizwill.rizwill_apartelle.Service;
 
 import java.time.Clock;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
-import com.rizwill.rizwill_apartelle.RizwillApartelleApplication;
-import com.rizwill.rizwill_apartelle.Common.BusinessRuleException;
 import com.rizwill.rizwill_apartelle.Common.PageResponse;
+import com.rizwill.rizwill_apartelle.Common.SpecUtils;
 import com.rizwill.rizwill_apartelle.Security.SecurityUtils;
 import com.rizwill.rizwill_apartelle.Entity.User;
 import jakarta.persistence.criteria.Predicate;
@@ -91,41 +88,21 @@ public class AuditService {
 			String search,
 			Pageable pageable
 	) {
-		if (dateFrom != null && dateTo != null && dateFrom.isAfter(dateTo)) {
-			throw BusinessRuleException.unprocessable(
-					"INVALID_DATE_RANGE",
-					"Start date must be on or before end date."
-			);
-		}
+		SpecUtils.validateDateRange(dateFrom, dateTo);
 		Specification<AuditLog> spec = (root, query, cb) -> {
 			List<Predicate> predicates = new ArrayList<>();
-			if (userId != null) {
-				predicates.add(cb.equal(root.get("performedBy").get("id"), userId));
-			}
-			if (action != null) {
-				predicates.add(cb.equal(root.get("action"), action));
-			}
-			if (entityType != null) {
-				predicates.add(cb.equal(root.get("entityType"), entityType));
-			}
-			if (dateFrom != null) {
-				Instant start = dateFrom.atStartOfDay(RizwillApartelleApplication.MANILA_ZONE).toInstant();
-				predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), start));
-			}
-			if (dateTo != null) {
-				Instant endExclusive = dateTo.plusDays(1).atStartOfDay(RizwillApartelleApplication.MANILA_ZONE).toInstant();
-				predicates.add(cb.lessThan(root.get("createdAt"), endExclusive));
-			}
-			if (search != null && !search.isBlank()) {
-				String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
-				predicates.add(cb.or(
-						cb.like(cb.lower(root.get("description")), pattern),
-						cb.like(cb.lower(root.get("performedByName")), pattern),
-						cb.like(cb.lower(root.get("oldValues")), pattern),
-						cb.like(cb.lower(root.get("newValues")), pattern)
-				));
-			}
-			return cb.and(predicates.toArray(new Predicate[0]));
+			SpecUtils.addEqualIfPresent(predicates, cb, root.get("performedBy").get("id"), userId);
+			SpecUtils.addEqualIfPresent(predicates, cb, root.get("action"), action);
+			SpecUtils.addEqualIfPresent(predicates, cb, root.get("entityType"), entityType);
+			SpecUtils.addManilaInstantRange(predicates, cb, root.get("createdAt"), dateFrom, dateTo);
+			SpecUtils.addLikeAny(
+					predicates, cb, search,
+					root.get("description"),
+					root.get("performedByName"),
+					root.get("oldValues"),
+					root.get("newValues")
+			);
+			return SpecUtils.toPredicate(cb, predicates);
 		};
 
 		Page<AuditLog> page = auditLogRepository.findAll(spec, pageable);

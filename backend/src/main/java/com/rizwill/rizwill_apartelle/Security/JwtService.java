@@ -1,11 +1,11 @@
 package com.rizwill.rizwill_apartelle.Security;
 
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
-import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
+import java.util.Locale;
 
 import javax.crypto.SecretKey;
 
@@ -22,6 +22,19 @@ public class JwtService {
 	public static final String CLAIM_ROLE = "role";
 	public static final String CLAIM_TOKEN_VERSION = "tv";
 
+	private static final int MIN_SECRET_BYTES = 32;
+	private static final List<String> PLACEHOLDER_MARKERS = List.of(
+			"change-this",
+			"change-me",
+			"changeme",
+			"placeholder",
+			"replace-me",
+			"your-secret",
+			"your_secret",
+			"secret-key-here",
+			"default-secret"
+	);
+
 	private final SecretKey signingKey;
 	private final long expirationMs;
 	private final Clock clock;
@@ -30,20 +43,32 @@ public class JwtService {
 		this.clock = clock;
 		this.expirationMs = appProperties.getJwt().getExpirationMs();
 		String secret = appProperties.getJwt().getSecret();
-		if (secret == null || secret.isBlank()) {
-			throw new IllegalStateException("app.jwt.secret must be configured");
-		}
+		validateSecret(secret);
 		byte[] raw = secret.getBytes(StandardCharsets.UTF_8);
-		if (raw.length < 32) {
-			raw = sha256(raw);
-		}
 		this.signingKey = Keys.hmacShaKeyFor(raw);
 	}
 
-	public String generateToken(User user) {
+	public static void validateSecret(String secret) {
+		if (secret == null || secret.isBlank()) {
+			throw new IllegalStateException("app.jwt.secret must be configured");
+		}
+		String trimmed = secret.trim();
+		String lower = trimmed.toLowerCase(Locale.ROOT);
+		for (String marker : PLACEHOLDER_MARKERS) {
+			if (lower.contains(marker)) {
+				throw new IllegalStateException("app.jwt.secret must not use a placeholder or default value");
+			}
+		}
+		byte[] raw = secret.getBytes(StandardCharsets.UTF_8);
+		if (raw.length < MIN_SECRET_BYTES) {
+			throw new IllegalStateException("app.jwt.secret must be at least 32 UTF-8 bytes long");
+		}
+	}
+
+	public TokenResult issueToken(User user) {
 		Instant now = clock.instant();
 		Instant expiry = now.plusMillis(expirationMs);
-		return Jwts.builder()
+		String token = Jwts.builder()
 				.subject(String.valueOf(user.getId()))
 				.claim(CLAIM_EMAIL, user.getEmail())
 				.claim(CLAIM_ROLE, user.getRole().name())
@@ -52,6 +77,11 @@ public class JwtService {
 				.expiration(Date.from(expiry))
 				.signWith(signingKey)
 				.compact();
+		return new TokenResult(token, expiry);
+	}
+
+	public String generateToken(User user) {
+		return issueToken(user).token();
 	}
 
 	public Claims parseClaims(String token) {
@@ -72,11 +102,6 @@ public class JwtService {
 		return tv != null ? tv.longValue() : -1L;
 	}
 
-	private static byte[] sha256(byte[] input) {
-		try {
-			return MessageDigest.getInstance("SHA-256").digest(input);
-		} catch (NoSuchAlgorithmException e) {
-			throw new IllegalStateException("SHA-256 algorithm unavailable", e);
-		}
+	public record TokenResult(String token, Instant expiresAt) {
 	}
 }

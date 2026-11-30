@@ -17,6 +17,7 @@ export function LoginPage() {
     const [passwordError, setPasswordError] = useState(null);
     const [serverError, setServerError] = useState(null);
     const [submitting, setSubmitting] = useState(false);
+    const submittingRef = useRef(false);
     const emailRef = useRef(null);
     const passwordRef = useRef(null);
     const emailId = useId();
@@ -42,6 +43,8 @@ export function LoginPage() {
     };
     const handleSubmit = async (event) => {
         event.preventDefault();
+        if (submittingRef.current)
+            return;
         setServerError(null);
         const nextEmailErr = validateEmail(email).error ?? null;
         const nextPasswordErr = validatePassword(password);
@@ -55,6 +58,7 @@ export function LoginPage() {
             passwordRef.current?.focus();
             return;
         }
+        submittingRef.current = true;
         setSubmitting(true);
         try {
             const loggedIn = await login(email.trim(), password);
@@ -80,6 +84,7 @@ export function LoginPage() {
             }
         }
         finally {
+            submittingRef.current = false;
             setSubmitting(false);
         }
     };

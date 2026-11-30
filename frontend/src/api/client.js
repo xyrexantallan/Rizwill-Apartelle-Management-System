@@ -72,6 +72,18 @@ function normalizePath(path) {
     }
     return path.startsWith('/') ? `${API_BASE}${path}` : `${API_BASE}/${path}`;
 }
+function stripApiPrefix(urlOrPath) {
+    let pathname = urlOrPath;
+    if (pathname.startsWith('http://') || pathname.startsWith('https://')) {
+        try {
+            pathname = new URL(pathname).pathname;
+        }
+        catch {
+            // Keep original value if URL parsing fails
+        }
+    }
+    return pathname.startsWith('/api/') ? pathname.slice(4) : pathname;
+}
 export async function apiRequest(path, options = {}) {
     const { body, skipAuth = false, skipUnauthorizedRedirect = false, headers: customHeaders, ...rest } = options;
     const headers = new Headers(customHeaders);
@@ -134,10 +146,11 @@ export async function apiRequest(path, options = {}) {
                 // Keep fallback payload
             }
         }
-        const isPublicAuthPath = path.startsWith('/auth/login') ||
-            path.startsWith('/auth/forgot-password') ||
-            path.startsWith('/auth/reset-password') ||
-            path.startsWith('/auth/validate-reset-token');
+        const normalizedPath = stripApiPrefix(url);
+        const isPublicAuthPath = normalizedPath.startsWith('/auth/login') ||
+            normalizedPath.startsWith('/auth/forgot-password') ||
+            normalizedPath.startsWith('/auth/reset-password') ||
+            normalizedPath.startsWith('/auth/validate-reset-token');
         if (response.status === 401 && !skipUnauthorizedRedirect && !isPublicAuthPath) {
             notifyUnauthorized();
         }
@@ -245,7 +258,9 @@ export async function apiDownloadCsv(path, fallbackFilename = 'export.csv') {
         anchor.remove();
     }
     finally {
-        window.URL.revokeObjectURL(objectUrl);
+        window.setTimeout(() => {
+            window.URL.revokeObjectURL(objectUrl);
+        }, 1000);
     }
     return filename;
 }

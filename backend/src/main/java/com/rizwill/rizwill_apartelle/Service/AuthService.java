@@ -5,20 +5,16 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
 import com.rizwill.rizwill_apartelle.Common.BusinessRuleException;
 import com.rizwill.rizwill_apartelle.Common.NameNormalizer;
-import com.rizwill.rizwill_apartelle.Security.AppProperties;
-import com.rizwill.rizwill_apartelle.Security.JwtService;
 import com.rizwill.rizwill_apartelle.Dto.ForgotPasswordRequest;
 import com.rizwill.rizwill_apartelle.Dto.ForgotPasswordResponse;
 import com.rizwill.rizwill_apartelle.Dto.LoginRequest;
@@ -26,6 +22,14 @@ import com.rizwill.rizwill_apartelle.Dto.LoginResponse;
 import com.rizwill.rizwill_apartelle.Dto.ResetPasswordRequest;
 import com.rizwill.rizwill_apartelle.Dto.UserDto;
 import com.rizwill.rizwill_apartelle.Dto.ValidateResetTokenResponse;
+import com.rizwill.rizwill_apartelle.Entity.AuditAction;
+import com.rizwill.rizwill_apartelle.Entity.AuditEntityType;
+import com.rizwill.rizwill_apartelle.Entity.PasswordResetToken;
+import com.rizwill.rizwill_apartelle.Entity.User;
+import com.rizwill.rizwill_apartelle.Repository.PasswordResetTokenRepository;
+import com.rizwill.rizwill_apartelle.Repository.UserRepository;
+import com.rizwill.rizwill_apartelle.Security.AppProperties;
+import com.rizwill.rizwill_apartelle.Security.JwtService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -36,10 +40,6 @@ import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import com.rizwill.rizwill_apartelle.Entity.PasswordResetToken;
-import com.rizwill.rizwill_apartelle.Repository.PasswordResetTokenRepository;
-import com.rizwill.rizwill_apartelle.Entity.User;
-import com.rizwill.rizwill_apartelle.Repository.UserRepository;
 
 @Service
 public class AuthService {
@@ -49,16 +49,19 @@ public class AuthService {
 	public static final int MAX_FAILED_ATTEMPTS = 5;
 	public static final long LOCKOUT_MINUTES = 10;
 	public static final long RESET_TOKEN_EXPIRY_MINUTES = 30;
+	private static final String INVALID_CREDENTIALS_MESSAGE = "Invalid email or password.";
 
 	private final UserRepository userRepository;
 	private final PasswordResetTokenRepository resetTokenRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final JwtService jwtService;
 	private final AppProperties appProperties;
+	private final AuditService auditService;
 	private final ObjectProvider<JavaMailSender> mailSenderProvider;
 	private final String mailHost;
 	private final String mailFrom;
 	private final Clock clock;
+	private final String dummyPasswordHash;
 	private final SecureRandom secureRandom = new SecureRandom();
 
 	public AuthService(
@@ -67,6 +70,7 @@ public class AuthService {
 			PasswordEncoder passwordEncoder,
 			JwtService jwtService,
 			AppProperties appProperties,
+			AuditService auditService,
 			ObjectProvider<JavaMailSender> mailSenderProvider,
 			@Value("${spring.mail.host:}") String mailHost,
 			@Value("${app.mail.from:${spring.mail.username:}}") String mailFrom,
@@ -77,18 +81,25 @@ public class AuthService {
 		this.passwordEncoder = passwordEncoder;
 		this.jwtService = jwtService;
 		this.appProperties = appProperties;
+		this.auditService = auditService;
 		this.mailSenderProvider = mailSenderProvider;
 		this.mailHost = mailHost != null ? mailHost.trim() : "";
 		this.mailFrom = mailFrom != null ? mailFrom.trim() : "";
 		this.clock = clock;
+		this.dummyPasswordHash = passwordEncoder.encode("rizwill-dummy-timing-guard-2026!");
 	}
 
 	@Transactional(noRollbackFor = BusinessRuleException.class)
 	public LoginResponse login(LoginRequest request) {
 		String email = normalizeEmail(request.email());
+		boolean exceedsMaxBytes = PasswordValidator.exceedsMaxBytes(request.password());
 		Optional<User> userOpt = userRepository.findByEmailIgnoreCase(email);
 		if (userOpt.isEmpty()) {
-			throw BusinessRuleException.unauthorized("INVALID_CREDENTIALS", "Invalid email or password.");
+			if (!exceedsMaxBytes) {
+				passwordEncoder.matches(request.password(), dummyPasswordHash);
+			}
+			log.warn("Failed login attempt for unknown email.");
+			throw BusinessRuleException.unauthorized("INVALID_CREDENTIALS", INVALID_CREDENTIALS_MESSAGE);
 		}
 
 		User user = userOpt.get();
@@ -97,20 +108,28 @@ public class AuthService {
 		// 1. Check lockout before verifying credentials
 		if (user.getLockedUntil() != null) {
 			if (now.isBefore(user.getLockedUntil())) {
-				long remainingSeconds = Math.max(1L, Duration.between(now, user.getLockedUntil()).getSeconds());
+				auditService.record(
+						user,
+						AuditAction.LOGIN_FAILED,
+						AuditEntityType.USER,
+						user.getId(),
+						"Blocked login attempt while account locked (" + user.getEmail() + ")",
+						null,
+						Map.of("locked", true)
+				);
 				throw new BusinessRuleException(
 						"ACCOUNT_LOCKED",
 						"Too many failed login attempts. Try again later.",
-						HttpStatus.LOCKED,
-						Map.of("lockedUntil", user.getLockedUntil().toString(), "remainingSeconds", remainingSeconds)
+						HttpStatus.LOCKED
 				);
 			}
 			user.setLockedUntil(null);
 			user.setFailedLoginAttempts(0);
 		}
 
-		// 2. Verify password BEFORE checking whether account is disabled
-		if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+		// 2. Verify password BEFORE checking whether account is disabled (and guard BCrypt 72-byte limit)
+		boolean matches = !exceedsMaxBytes && passwordEncoder.matches(request.password(), user.getPasswordHash());
+		if (!matches) {
 			int attempts = user.getFailedLoginAttempts() + 1;
 			user.setFailedLoginAttempts(attempts);
 			boolean lockedNow = false;
@@ -119,14 +138,28 @@ public class AuthService {
 				lockedNow = true;
 			}
 			userRepository.save(user);
-			throw new BusinessRuleException(
-					"INVALID_CREDENTIALS",
-					lockedNow
-							? "Invalid email or password. Account locked for 10 minutes due to repeated failed attempts."
-							: "Invalid email or password.",
-					HttpStatus.UNAUTHORIZED,
-					Map.of("failedAttempts", attempts, "locked", lockedNow)
-			);
+			if (lockedNow) {
+				auditService.record(
+						user,
+						AuditAction.ACCOUNT_LOCKED,
+						AuditEntityType.USER,
+						user.getId(),
+						"Account locked for " + LOCKOUT_MINUTES + " minutes after " + attempts + " failed login attempts (" + user.getEmail() + ")",
+						null,
+						Map.of("failedAttempts", attempts, "lockedUntil", user.getLockedUntil().toString())
+				);
+			} else {
+				auditService.record(
+						user,
+						AuditAction.LOGIN_FAILED,
+						AuditEntityType.USER,
+						user.getId(),
+						"Failed login attempt #" + attempts + " for " + user.getEmail(),
+						null,
+						Map.of("failedAttempts", attempts, "locked", false)
+				);
+			}
+			throw BusinessRuleException.unauthorized("INVALID_CREDENTIALS", INVALID_CREDENTIALS_MESSAGE);
 		}
 
 		// 3. Password is correct; now enforce disabled status
@@ -145,8 +178,8 @@ public class AuthService {
 		user.setLockedUntil(null);
 		userRepository.save(user);
 
-		String token = jwtService.generateToken(user);
-		return new LoginResponse(token, UserDto.from(user));
+		JwtService.TokenResult issued = jwtService.issueToken(user);
+		return new LoginResponse(issued.token(), issued.expiresAt(), UserDto.from(user));
 	}
 
 	@Transactional
@@ -160,11 +193,11 @@ public class AuthService {
 	@Transactional
 	public ForgotPasswordResponse forgotPassword(ForgotPasswordRequest request) {
 		String email = normalizeEmail(request.email());
-		String genericMessage = "If an active account exists for that email, a password reset link has been prepared.";
+		String genericMessage = "If an active account exists for that email, a password reset link has been sent.";
 
 		Optional<User> userOpt = userRepository.findByEmailIgnoreCase(email);
 		if (userOpt.isEmpty() || !userOpt.get().isActive()) {
-			return new ForgotPasswordResponse(genericMessage, null, null);
+			return new ForgotPasswordResponse(genericMessage);
 		}
 
 		User user = userOpt.get();
@@ -184,17 +217,26 @@ public class AuthService {
 		Instant expiresAt = now.plus(RESET_TOKEN_EXPIRY_MINUTES, ChronoUnit.MINUTES);
 		resetTokenRepository.save(new PasswordResetToken(user, tokenHash, expiresAt, now));
 
-		String baseUrl = resolveFrontendBaseUrl(appProperties.getFrontend().getUrl());
-		String resetLink = baseUrl + "/reset-password?token=" + rawToken;
+		auditService.record(
+				user,
+				AuditAction.PASSWORD_RESET_REQUEST,
+				AuditEntityType.USER,
+				user.getId(),
+				"Requested password reset for " + user.getEmail(),
+				null,
+				Map.of("expiresAt", expiresAt.toString())
+		);
 
 		boolean smtpConfigured = !mailHost.isEmpty();
 		if (smtpConfigured) {
+			String baseUrl = resolveFrontendBaseUrl(appProperties.getFrontend().getUrl());
+			String resetLink = baseUrl + "/reset-password?token=" + rawToken;
 			sendResetEmailOrLog(user, resetLink);
-			return new ForgotPasswordResponse(genericMessage, null, null);
+		} else {
+			log.info("Password reset requested for {}, but SMTP host is not configured; email delivery skipped.", user.getEmail());
 		}
 
-		log.info("Password reset link for {} (prototype/no-SMTP mode): {}", user.getEmail(), resetLink);
-		return new ForgotPasswordResponse(genericMessage, rawToken, resetLink);
+		return new ForgotPasswordResponse(genericMessage);
 	}
 
 	@Transactional(readOnly = true)
@@ -232,6 +274,16 @@ public class AuthService {
 
 		resetToken.setUsedAt(now);
 		resetTokenRepository.save(resetToken);
+
+		auditService.record(
+				user,
+				AuditAction.PASSWORD_RESET_COMPLETE,
+				AuditEntityType.USER,
+				user.getId(),
+				"Completed password reset for " + user.getEmail(),
+				null,
+				Map.of("mustChangePassword", false)
+		);
 	}
 
 	private PasswordResetToken requireValidResetToken(String rawToken) {
@@ -281,7 +333,7 @@ public class AuthService {
 			mailSender.send(msg);
 			log.info("Dispatched password reset email to {}", user.getEmail());
 		} catch (Exception ex) {
-			log.error("Failed to dispatch password reset email to {}: {}", user.getEmail(), ex.getMessage(), ex);
+			log.error("Failed to dispatch password reset email to {}: {}", user.getEmail(), ex.getMessage());
 		}
 	}
 
