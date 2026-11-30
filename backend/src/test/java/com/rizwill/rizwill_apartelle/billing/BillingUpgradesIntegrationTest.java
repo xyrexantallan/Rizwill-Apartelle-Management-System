@@ -22,6 +22,7 @@ import com.rizwill.rizwill_apartelle.Entity.Tenant;
 import com.rizwill.rizwill_apartelle.Entity.TenantStatus;
 import com.rizwill.rizwill_apartelle.Entity.User;
 import com.rizwill.rizwill_apartelle.Repository.BillRepository;
+import com.rizwill.rizwill_apartelle.Repository.PaymentIdempotencyKeyRepository;
 import com.rizwill.rizwill_apartelle.Repository.PaymentRepository;
 import com.rizwill.rizwill_apartelle.Repository.ReceiptSequenceRepository;
 import com.rizwill.rizwill_apartelle.Repository.RoomRepository;
@@ -89,6 +90,9 @@ class BillingUpgradesIntegrationTest {
 
 	@Autowired
 	private PaymentRepository paymentRepository;
+
+	@Autowired
+	private PaymentIdempotencyKeyRepository paymentIdempotencyKeyRepository;
 
 	@Autowired
 	private ReceiptSequenceRepository receiptSequenceRepository;
@@ -347,6 +351,34 @@ class BillingUpgradesIntegrationTest {
 				.andExpect(jsonPath("$.id").value(pay1Id))
 				.andExpect(jsonPath("$.receiptNumber").value("OR-202502-10000"));
 
+		// Mismatched payload replay with SAME Idempotency-Key -> 409 IDEMPOTENCY_KEY_CONFLICT!
+		mockMvc.perform(post("/api/payments")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.header("Idempotency-Key", idemKey)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"billId", bill.getId(),
+								"amount", new BigDecimal("1200.00"),
+								"method", "CASH",
+								"paymentDate", "2025-02-06"
+						))))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_CONFLICT"));
+
+		// Different actor replaying SAME Idempotency-Key -> 409 IDEMPOTENCY_KEY_CONFLICT!
+		mockMvc.perform(post("/api/payments")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
+						.header("Idempotency-Key", idemKey)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"billId", bill.getId(),
+								"amount", new BigDecimal("1500.00"),
+								"method", "CASH",
+								"paymentDate", "2025-02-06"
+						))))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("IDEMPOTENCY_KEY_CONFLICT"));
+
 		// Next distinct payment -> gets OR-202502-10001 (proving sequence increments numerically past 10000!)
 		mockMvc.perform(post("/api/payments")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
@@ -367,6 +399,83 @@ class BillingUpgradesIntegrationTest {
 		assertThat(refreshed.getBalanceAmount()).isEqualByComparingTo("2500.00");
 		assertThat(receiptSequenceRepository.findById("202502")).isPresent()
 				.get().extracting(rs -> rs.getLastSequence()).isEqualTo(10001);
+
+		// Deleting pay1 removes its PaymentIdempotencyKey record
+		assertThat(paymentIdempotencyKeyRepository.findById(idemKey)).isPresent();
+		mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/payments/" + pay1Id)
+						.param("reason", "Cleanup idempotency test")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
+				.andExpect(status().isNoContent());
+		assertThat(paymentIdempotencyKeyRepository.findById(idemKey)).isEmpty();
+	}
+
+	@Test
+	void bulkBillPreviewRespectsPriorMonthsAndExcludesPreTransferRoomReadings() throws Exception {
+		Room roomA = createRoom("UPG-TR-A", 1, new BigDecimal("5000.00"));
+		Room roomB = createRoom("UPG-TR-B", 1, new BigDecimal("5500.00"));
+		Tenant tenant = createTenant("Transfer Meter Tenant", roomA);
+
+		// Create 2026-06 bill in Room A (elec 100 -> 200) and 2026-08 bill in Room A (elec 200 -> 350)
+		mockMvc.perform(post("/api/bills")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.ofEntries(
+								Map.entry("tenantId", tenant.getId()),
+								Map.entry("billingMonth", "2026-06"),
+								Map.entry("rentAmount", 5000),
+								Map.entry("electricityPrevReading", 100),
+								Map.entry("electricityCurrReading", 200),
+								Map.entry("electricityRate", 12),
+								Map.entry("dueDate", "2026-06-10")
+						))))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(post("/api/bills")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.ofEntries(
+								Map.entry("tenantId", tenant.getId()),
+								Map.entry("billingMonth", "2026-08"),
+								Map.entry("rentAmount", 5000),
+								Map.entry("electricityPrevReading", 200),
+								Map.entry("electricityCurrReading", 350),
+								Map.entry("electricityRate", 12),
+								Map.entry("dueDate", "2026-08-10")
+						))))
+				.andExpect(status().isCreated());
+
+		// Backfilled preview for 2026-07 must use 2026-06 reading (200.00), NOT future 2026-08 (350.00)
+		MvcResult backfillRes = mockMvc.perform(get("/api/bills/bulk-preview")
+						.param("billingMonth", "2026-07")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
+				.andExpect(status().isOk())
+				.andReturn();
+		JsonNode backfillItem = findByTenantId(
+				objectMapper.readTree(backfillRes.getResponse().getContentAsString()).get("items"),
+				tenant.getId()
+		);
+		assertThat(backfillItem.get("lastElectricityReading").decimalValue()).isEqualByComparingTo("200.00");
+
+		// Transfer tenant to Room B -> preview for 2026-09 must NOT reuse Room A's meter readings
+		roomB.setStatus(RoomStatus.AVAILABLE);
+		roomRepository.save(roomB);
+		mockMvc.perform(post("/api/tenants/" + tenant.getId() + "/transfer-room")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of("targetRoomId", roomB.getId()))))
+				.andExpect(status().isOk());
+
+		MvcResult postTransferRes = mockMvc.perform(get("/api/bills/bulk-preview")
+						.param("billingMonth", "2026-09")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
+				.andExpect(status().isOk())
+				.andReturn();
+		JsonNode postTransferItem = findByTenantId(
+				objectMapper.readTree(postTransferRes.getResponse().getContentAsString()).get("items"),
+				tenant.getId()
+		);
+		assertThat(postTransferItem.get("roomId").asLong()).isEqualTo(roomB.getId());
+		assertThat(postTransferItem.get("lastElectricityReading").isNull()).isTrue();
 	}
 
 	@Test

@@ -6,14 +6,36 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
+import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
+import org.springframework.data.jpa.domain.Specification;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import com.rizwill.rizwill_apartelle.Entity.BillStatus;
 import com.rizwill.rizwill_apartelle.Entity.Payment;
 
 public interface PaymentRepository extends JpaRepository<Payment, Long>, JpaSpecificationExecutor<Payment> {
+
+	@Lock(LockModeType.PESSIMISTIC_WRITE)
+	@Query("select p from Payment p where p.id = :id")
+	Optional<Payment> findByIdForUpdate(@Param("id") Long id);
+
+	@Query("select p.bill.id from Payment p where p.id = :id")
+	Optional<Long> findBillIdById(@Param("id") Long id);
+
+	@Override
+	@EntityGraph(attributePaths = {"bill", "bill.room", "tenant", "recordedBy"})
+	Page<Payment> findAll(Specification<Payment> spec, Pageable pageable);
+
+	@Override
+	@EntityGraph(attributePaths = {"bill", "bill.room", "tenant", "recordedBy"})
+	List<Payment> findAll(Specification<Payment> spec, Sort sort);
 
 	boolean existsByNormalizedReferenceNumber(String normalizedReferenceNumber);
 

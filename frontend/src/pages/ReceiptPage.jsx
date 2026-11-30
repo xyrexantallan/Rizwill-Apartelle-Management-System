@@ -244,7 +244,7 @@ export function ReceiptPage() {
                     </td>
                   </tr>
                   <tr>
-                    <td>Previously paid</td>
+                    <td>Other payments on this bill</td>
                     <td className="col-num">
                       <PesoAmount amount={previouslyPaid}/>
                     </td>

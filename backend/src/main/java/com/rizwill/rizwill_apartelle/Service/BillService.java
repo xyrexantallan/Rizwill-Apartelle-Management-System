@@ -17,12 +17,14 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import com.rizwill.rizwill_apartelle.Common.AuditMapBuilder;
 import com.rizwill.rizwill_apartelle.Common.BusinessRuleException;
 import com.rizwill.rizwill_apartelle.Common.CsvUtils;
 import com.rizwill.rizwill_apartelle.Common.MoneyUtils;
 import com.rizwill.rizwill_apartelle.Common.NameNormalizer;
 import com.rizwill.rizwill_apartelle.Common.PageResponse;
 import com.rizwill.rizwill_apartelle.Common.ResourceNotFoundException;
+import com.rizwill.rizwill_apartelle.Common.SpecUtils;
 import com.rizwill.rizwill_apartelle.Dto.BillDetailDto;
 import com.rizwill.rizwill_apartelle.Dto.BillDto;
 import com.rizwill.rizwill_apartelle.Dto.BulkBillItemRequest;
@@ -53,6 +55,7 @@ import jakarta.persistence.criteria.Join;
 import jakarta.persistence.criteria.JoinType;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
@@ -64,6 +67,9 @@ public class BillService {
 
 	public static final List<BillStatus> UNPAID_STATUSES = List.of(BillStatus.UNPAID, BillStatus.PARTIAL);
 	private static final Pattern BILLING_MONTH_PATTERN = Pattern.compile("^\\d{4}-(0[1-9]|1[0-2])$");
+	private static final int MAX_CSV_EXPORT_ROWS = 10_000;
+	private static final BigDecimal MAX_MONETARY_OR_READING = new BigDecimal("99999999.99");
+	private static final BigDecimal MAX_UTILITY_RATE = new BigDecimal("9999.9999");
 
 	private final BillRepository billRepository;
 	private final PaymentRepository paymentRepository;
@@ -90,8 +96,7 @@ public class BillService {
 
 	@Transactional(readOnly = true)
 	public RentSuggestionDto suggestRent(Long tenantId) {
-		Tenant tenant = tenantRepository.findById(tenantId)
-				.orElseThrow(() -> new ResourceNotFoundException("Tenant", tenantId));
+		Tenant tenant = ResourceNotFoundException.requireFound(tenantRepository.findById(tenantId), "Tenant", tenantId);
 
 		Room room = tenant.getRoom();
 		if (room == null) {
@@ -154,9 +159,21 @@ public class BillService {
 		Map<Long, BigDecimal> lastElecReadingByTenant = new HashMap<>();
 		Map<Long, BigDecimal> lastWaterReadingByTenant = new HashMap<>();
 		if (!activeTenants.isEmpty()) {
-			List<Long> activeTenantIds = activeTenants.stream().map(Tenant::getId).toList();
-			for (Bill priorBill : billRepository.findLatestNonVoidedForTenants(activeTenantIds, BillStatus.VOIDED)) {
+			Map<Long, Long> currentRoomIdByTenant = new HashMap<>();
+			List<Long> activeTenantIds = new ArrayList<>(activeTenants.size());
+			for (Tenant t : activeTenants) {
+				activeTenantIds.add(t.getId());
+				if (t.getRoom() != null) {
+					currentRoomIdByTenant.put(t.getId(), t.getRoom().getId());
+				}
+			}
+			for (Bill priorBill : billRepository.findLatestNonVoidedForTenants(activeTenantIds, BillStatus.VOIDED, trimmedMonth)) {
 				Long tid = priorBill.getTenant().getId();
+				Long expectedRoomId = currentRoomIdByTenant.get(tid);
+				Long billRoomId = priorBill.getRoom() != null ? priorBill.getRoom().getId() : null;
+				if (expectedRoomId == null || !expectedRoomId.equals(billRoomId)) {
+					continue;
+				}
 				if (!lastElecReadingByTenant.containsKey(tid) && priorBill.getElectricityCurrReading() != null) {
 					lastElecReadingByTenant.put(tid, priorBill.getElectricityCurrReading());
 				}
@@ -294,9 +311,6 @@ public class BillService {
 		validateDueDate(billingYm, request.dueDate());
 
 		Set<Long> seenTenantIds = new HashSet<>();
-		List<BillDto> createdBills = new ArrayList<>(request.items().size());
-		BigDecimal totalBilled = MoneyUtils.scale(BigDecimal.ZERO);
-
 		for (BulkBillItemRequest item : request.items()) {
 			if (!seenTenantIds.add(item.tenantId())) {
 				throw BusinessRuleException.conflict(
@@ -304,6 +318,16 @@ public class BillService {
 						"Duplicate tenant selected in the same bulk billing batch."
 				);
 			}
+		}
+
+		// Lock tenants in deterministic ascending ID order to avoid deadlocks across concurrent batches
+		List<BulkBillItemRequest> sortedItems = new ArrayList<>(request.items());
+		sortedItems.sort(Comparator.comparing(BulkBillItemRequest::tenantId));
+
+		List<BillDto> createdBills = new ArrayList<>(sortedItems.size());
+		BigDecimal totalBilled = MoneyUtils.scale(BigDecimal.ZERO);
+
+		for (BulkBillItemRequest item : sortedItems) {
 			CreateBillRequest single = new CreateBillRequest(
 					item.tenantId(),
 					trimmedMonth,
@@ -371,77 +395,69 @@ public class BillService {
 	public byte[] exportBillsCsv(Long tenantId, BillStatus status, String billingMonth, String search) {
 		Specification<Bill> spec = buildBillSpec(tenantId, status, billingMonth, search);
 		Sort sort = Sort.by(Sort.Order.desc("billingMonth"), Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
-		List<Bill> bills = billRepository.findAll(spec, sort);
+		List<Bill> bills = billRepository.findAll(spec, PageRequest.of(0, MAX_CSV_EXPORT_ROWS + 1, sort)).getContent();
+		if (bills.size() > MAX_CSV_EXPORT_ROWS) {
+			throw BusinessRuleException.unprocessable(
+					"EXPORT_LIMIT_EXCEEDED",
+					"Bills CSV export cannot exceed " + MAX_CSV_EXPORT_ROWS + " rows. Narrow your filters and try again."
+			);
+		}
 		LocalDate todayPh = LocalDate.now(clock);
 		Map<Long, Long> paymentCounts = loadPaymentCounts(bills);
 
-		List<String> rows = new ArrayList<>(bills.size() + 1);
-		rows.add(CsvUtils.row(
-				"Bill ID", "Billing Month", "Tenant", "Room", "Status", "Overdue", "Days Overdue",
-				"Due Date", "Rent", "Electricity", "Water", "Utilities Total", "Other Charges",
-				"Other Description", "Total Amount", "Paid Amount", "Balance", "Payments", "Notes"
-		));
-		for (Bill b : bills) {
-			BillDto dto = BillDto.from(b, paymentCounts.getOrDefault(b.getId(), 0L), todayPh);
-			rows.add(CsvUtils.row(
-					dto.id(),
-					dto.billingMonth(),
-					dto.tenantName(),
-					dto.roomNumber(),
-					dto.status(),
-					dto.overdue() ? "YES" : "NO",
-					dto.daysOverdue(),
-					dto.dueDate(),
-					dto.rentAmount(),
-					dto.electricityAmount(),
-					dto.waterAmount(),
-					dto.utilitiesAmount(),
-					dto.otherChargesAmount(),
-					dto.otherChargesDescription(),
-					dto.totalAmount(),
-					dto.paidAmount(),
-					dto.balanceAmount(),
-					dto.paymentCount(),
-					dto.notes()
-			));
-		}
-		return CsvUtils.buildCsvBytes(rows);
+		return CsvUtils.writeCsv(
+				new Object[] {
+						"Bill ID", "Billing Month", "Tenant", "Room", "Status", "Overdue", "Days Overdue",
+						"Due Date", "Rent", "Electricity", "Water", "Utilities Total", "Other Charges",
+						"Other Description", "Total Amount", "Paid Amount", "Balance", "Payments", "Notes"
+				},
+				bills,
+				b -> {
+					BillDto dto = BillDto.from(b, paymentCounts.getOrDefault(b.getId(), 0L), todayPh);
+					return new Object[] {
+							dto.id(), dto.billingMonth(), dto.tenantName(), dto.roomNumber(), dto.status(),
+							dto.overdue() ? "YES" : "NO", dto.daysOverdue(), dto.dueDate(),
+							dto.rentAmount(), dto.electricityAmount(), dto.waterAmount(), dto.utilitiesAmount(),
+							dto.otherChargesAmount(), dto.otherChargesDescription(),
+							dto.totalAmount(), dto.paidAmount(), dto.balanceAmount(),
+							dto.paymentCount(), dto.notes()
+					};
+				}
+		);
 	}
 
 	@Transactional(readOnly = true)
 	public byte[] exportOverdueBillsCsv() {
 		LocalDate todayPh = LocalDate.now(clock);
 		List<Bill> overdueBills = billRepository.findOverdueBills(UNPAID_STATUSES, todayPh);
+		if (overdueBills.size() > MAX_CSV_EXPORT_ROWS) {
+			throw BusinessRuleException.unprocessable(
+					"EXPORT_LIMIT_EXCEEDED",
+					"Overdue bills CSV export cannot exceed " + MAX_CSV_EXPORT_ROWS + " rows."
+			);
+		}
 		Map<Long, Long> paymentCounts = loadPaymentCounts(overdueBills);
 
-		List<String> rows = new ArrayList<>(overdueBills.size() + 1);
-		rows.add(CsvUtils.row(
-				"Bill ID", "Tenant", "Contact Number", "Room", "Billing Month", "Due Date",
-				"Days Overdue", "Status", "Total Amount", "Paid Amount", "Balance Amount"
-		));
-		for (Bill b : overdueBills) {
-			BillDto dto = BillDto.from(b, paymentCounts.getOrDefault(b.getId(), 0L), todayPh);
-			rows.add(CsvUtils.row(
-					dto.id(),
-					dto.tenantName(),
-					dto.tenantContactNumber(),
-					dto.roomNumber(),
-					dto.billingMonth(),
-					dto.dueDate(),
-					dto.daysOverdue(),
-					dto.status(),
-					dto.totalAmount(),
-					dto.paidAmount(),
-					dto.balanceAmount()
-			));
-		}
-		return CsvUtils.buildCsvBytes(rows);
+		return CsvUtils.writeCsv(
+				new Object[] {
+						"Bill ID", "Tenant", "Contact Number", "Room", "Billing Month", "Due Date",
+						"Days Overdue", "Status", "Total Amount", "Paid Amount", "Balance Amount"
+				},
+				overdueBills,
+				b -> {
+					BillDto dto = BillDto.from(b, paymentCounts.getOrDefault(b.getId(), 0L), todayPh);
+					return new Object[] {
+							dto.id(), dto.tenantName(), dto.tenantContactNumber(), dto.roomNumber(),
+							dto.billingMonth(), dto.dueDate(), dto.daysOverdue(), dto.status(),
+							dto.totalAmount(), dto.paidAmount(), dto.balanceAmount()
+					};
+				}
+		);
 	}
 
 	@Transactional(readOnly = true)
 	public BillDetailDto getBillDetail(Long id) {
-		Bill bill = billRepository.findByIdWithDetails(id)
-				.orElseThrow(() -> new ResourceNotFoundException("Bill", id));
+		Bill bill = ResourceNotFoundException.requireFound(billRepository.findByIdWithDetails(id), "Bill", id);
 
 		List<PaymentDto> payments = paymentRepository.findByBillIdWithDetails(id)
 				.stream()
@@ -457,8 +473,9 @@ public class BillService {
 		String trimmedMonth = request.billingMonth() != null ? request.billingMonth().trim() : "";
 		YearMonth billingYm = parseBillingMonth(trimmedMonth);
 
-		Tenant tenant = tenantRepository.findById(request.tenantId())
-				.orElseThrow(() -> new ResourceNotFoundException("Tenant", request.tenantId()));
+		Tenant tenant = ResourceNotFoundException.requireFound(
+				tenantRepository.findByIdForUpdate(request.tenantId()), "Tenant", request.tenantId()
+		);
 
 		Room room = tenant.getRoom();
 		if (room == null) {
@@ -534,8 +551,7 @@ public class BillService {
 
 	@Transactional
 	public BillDto updateBill(Long id, UpdateBillRequest request) {
-		Bill bill = billRepository.findByIdForUpdate(id)
-				.orElseThrow(() -> new ResourceNotFoundException("Bill", id));
+		Bill bill = ResourceNotFoundException.requireFound(billRepository.findByIdForUpdate(id), "Bill", id);
 
 		if (bill.getStatus() == BillStatus.VOIDED) {
 			throw BusinessRuleException.unprocessable(
@@ -602,8 +618,7 @@ public class BillService {
 
 	@Transactional
 	public BillDto voidBill(Long id, VoidBillRequest request) {
-		Bill bill = billRepository.findByIdForUpdate(id)
-				.orElseThrow(() -> new ResourceNotFoundException("Bill", id));
+		Bill bill = ResourceNotFoundException.requireFound(billRepository.findByIdForUpdate(id), "Bill", id);
 
 		if (bill.getStatus() == BillStatus.VOIDED) {
 			throw BusinessRuleException.unprocessable(
@@ -641,12 +656,13 @@ public class BillService {
 
 		Bill saved = billRepository.save(bill);
 
-		Map<String, Object> newValues = new LinkedHashMap<>();
-		newValues.put("status", saved.getStatus().name());
-		newValues.put("voidReason", saved.getVoidReason());
-		newValues.put("voidPaymentHandlingNote", saved.getVoidPaymentHandlingNote());
-		newValues.put("paidAmountPreserved", saved.getPaidAmount());
-		newValues.put("paymentCountPreserved", paymentCount);
+		Map<String, Object> newValues = AuditMapBuilder.of()
+				.put("status", saved.getStatus().name())
+				.put("voidReason", saved.getVoidReason())
+				.put("voidPaymentHandlingNote", saved.getVoidPaymentHandlingNote())
+				.put("paidAmountPreserved", saved.getPaidAmount())
+				.put("paymentCountPreserved", paymentCount)
+				.build();
 
 		auditService.record(
 				AuditAction.BILL_VOID,
@@ -663,8 +679,7 @@ public class BillService {
 
 	@Transactional
 	public void deleteBill(Long id) {
-		Bill bill = billRepository.findByIdForUpdate(id)
-				.orElseThrow(() -> new ResourceNotFoundException("Bill", id));
+		Bill bill = ResourceNotFoundException.requireFound(billRepository.findByIdForUpdate(id), "Bill", id);
 
 		long paymentCount = paymentRepository.countByBillId(bill.getId());
 		if (bill.getStatus() != BillStatus.UNPAID
@@ -793,26 +808,18 @@ public class BillService {
 			Join<Bill, Tenant> tenantJoin = root.join("tenant", JoinType.LEFT);
 			Join<Bill, Room> roomJoin = root.join("room", JoinType.LEFT);
 
-			if (tenantId != null) {
-				predicates.add(cb.equal(tenantJoin.get("id"), tenantId));
-			}
-			if (status != null) {
-				predicates.add(cb.equal(root.get("status"), status));
-			}
-			if (billingMonth != null && !billingMonth.isBlank()) {
-				predicates.add(cb.equal(root.get("billingMonth"), billingMonth.trim()));
-			}
-			if (search != null && !search.isBlank()) {
-				String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
-				predicates.add(cb.or(
-						cb.like(cb.lower(tenantJoin.get("fullName")), pattern),
-						cb.like(cb.lower(roomJoin.get("roomNumber")), pattern),
-						cb.like(cb.lower(root.get("billingMonth")), pattern),
-						cb.like(cb.lower(root.get("notes")), pattern),
-						cb.like(cb.lower(root.get("otherChargesDescription")), pattern)
-				));
-			}
-			return cb.and(predicates.toArray(new Predicate[0]));
+			SpecUtils.addEqualIfPresent(predicates, cb, tenantJoin.get("id"), tenantId);
+			SpecUtils.addEqualIfPresent(predicates, cb, root.get("status"), status);
+			SpecUtils.addTrimmedEqualIfPresent(predicates, cb, root.get("billingMonth"), billingMonth);
+			SpecUtils.addLikeAny(
+					predicates, cb, search,
+					tenantJoin.get("fullName"),
+					roomJoin.get("roomNumber"),
+					root.get("billingMonth"),
+					root.get("notes"),
+					root.get("otherChargesDescription")
+			);
+			return SpecUtils.toPredicate(cb, predicates);
 		};
 	}
 
@@ -889,6 +896,18 @@ public class BillService {
 						capitalize(label) + " meter readings and rate cannot be negative."
 				);
 			}
+			if (prevReading.compareTo(MAX_MONETARY_OR_READING) > 0 || currReading.compareTo(MAX_MONETARY_OR_READING) > 0) {
+				throw BusinessRuleException.unprocessable(
+						"INVALID_METER_READING",
+						capitalize(label) + " meter readings cannot exceed " + MAX_MONETARY_OR_READING + "."
+				);
+			}
+			if (rate.compareTo(MAX_UTILITY_RATE) > 0) {
+				throw BusinessRuleException.unprocessable(
+						"INVALID_METER_READING",
+						capitalize(label) + " rate cannot exceed " + MAX_UTILITY_RATE + "."
+				);
+			}
 			if (currReading.compareTo(prevReading) < 0) {
 				throw BusinessRuleException.unprocessable(
 						"INVALID_METER_READING",
@@ -899,10 +918,22 @@ public class BillService {
 			BigDecimal scaledCurr = MoneyUtils.scale(currReading);
 			BigDecimal scaledRate = rate.setScale(4, RoundingMode.HALF_UP);
 			BigDecimal computed = MoneyUtils.scale(scaledCurr.subtract(scaledPrev).multiply(scaledRate));
+			if (computed.compareTo(MAX_MONETARY_OR_READING) > 0) {
+				throw BusinessRuleException.unprocessable(
+						"AMOUNT_TOO_LARGE",
+						capitalize(label) + " computed charge cannot exceed " + MoneyUtils.formatPeso(MAX_MONETARY_OR_READING) + "."
+				);
+			}
 			return new ResolvedUtility(true, computed, scaledPrev, scaledCurr, scaledRate);
 		}
 
 		if (rawAmount != null) {
+			if (rawAmount.compareTo(MAX_MONETARY_OR_READING) > 0) {
+				throw BusinessRuleException.unprocessable(
+						"AMOUNT_TOO_LARGE",
+						capitalize(label) + " amount cannot exceed " + MoneyUtils.formatPeso(MAX_MONETARY_OR_READING) + "."
+				);
+			}
 			BigDecimal scaled = MoneyUtils.scale(rawAmount);
 			if (scaled.signum() < 0) {
 				throw BusinessRuleException.unprocessable(
@@ -930,6 +961,19 @@ public class BillService {
 			BigDecimal rawOther,
 			String rawOtherDescription
 	) {
+		if (rawRent != null && rawRent.compareTo(MAX_MONETARY_OR_READING) > 0) {
+			throw BusinessRuleException.unprocessable(
+					"AMOUNT_TOO_LARGE",
+					"Rent amount cannot exceed " + MoneyUtils.formatPeso(MAX_MONETARY_OR_READING) + "."
+			);
+		}
+		if (rawOther != null && rawOther.compareTo(MAX_MONETARY_OR_READING) > 0) {
+			throw BusinessRuleException.unprocessable(
+					"AMOUNT_TOO_LARGE",
+					"Other charges amount cannot exceed " + MoneyUtils.formatPeso(MAX_MONETARY_OR_READING) + "."
+			);
+		}
+
 		BigDecimal rent = MoneyUtils.scale(rawRent);
 		BigDecimal other = MoneyUtils.scale(rawOther);
 
@@ -946,6 +990,12 @@ public class BillService {
 			BigDecimal w = water.amount() != null ? water.amount() : BigDecimal.ZERO;
 			utilities = MoneyUtils.scale(e.add(w));
 		} else {
+			if (rawUtilities != null && rawUtilities.compareTo(MAX_MONETARY_OR_READING) > 0) {
+				throw BusinessRuleException.unprocessable(
+						"AMOUNT_TOO_LARGE",
+						"Utilities amount cannot exceed " + MoneyUtils.formatPeso(MAX_MONETARY_OR_READING) + "."
+				);
+			}
 			utilities = MoneyUtils.scale(rawUtilities);
 		}
 
@@ -953,6 +1003,12 @@ public class BillService {
 			throw BusinessRuleException.unprocessable(
 					"NEGATIVE_CHARGE",
 					"Bill charge amounts cannot be negative."
+			);
+		}
+		if (utilities.compareTo(MAX_MONETARY_OR_READING) > 0) {
+			throw BusinessRuleException.unprocessable(
+					"AMOUNT_TOO_LARGE",
+					"Total utilities amount cannot exceed " + MoneyUtils.formatPeso(MAX_MONETARY_OR_READING) + "."
 			);
 		}
 
@@ -974,25 +1030,31 @@ public class BillService {
 					"Total bill amount must be greater than ₱0.00."
 			);
 		}
+		if (total.compareTo(MAX_MONETARY_OR_READING) > 0) {
+			throw BusinessRuleException.unprocessable(
+					"AMOUNT_TOO_LARGE",
+					"Total bill amount cannot exceed " + MoneyUtils.formatPeso(MAX_MONETARY_OR_READING) + "."
+			);
+		}
 
 		return new ValidatedCharges(rent, utilities, electricity, water, other, otherDescription, total);
 	}
 
 	private Map<String, Object> snapshotBillForAudit(Bill bill) {
-		Map<String, Object> snapshot = new LinkedHashMap<>();
-		snapshot.put("rentAmount", bill.getRentAmount());
-		snapshot.put("utilitiesAmount", bill.getUtilitiesAmount());
-		snapshot.put("electricityAmount", bill.getElectricityAmount());
-		snapshot.put("waterAmount", bill.getWaterAmount());
-		snapshot.put("otherChargesAmount", bill.getOtherChargesAmount());
-		snapshot.put("otherChargesDescription", bill.getOtherChargesDescription());
-		snapshot.put("totalAmount", bill.getTotalAmount());
-		snapshot.put("paidAmount", bill.getPaidAmount());
-		snapshot.put("balanceAmount", bill.getBalanceAmount());
-		snapshot.put("dueDate", bill.getDueDate() != null ? bill.getDueDate().toString() : null);
-		snapshot.put("notes", bill.getNotes());
-		snapshot.put("status", bill.getStatus().name());
-		return snapshot;
+		return AuditMapBuilder.of()
+				.put("rentAmount", bill.getRentAmount())
+				.put("utilitiesAmount", bill.getUtilitiesAmount())
+				.put("electricityAmount", bill.getElectricityAmount())
+				.put("waterAmount", bill.getWaterAmount())
+				.put("otherChargesAmount", bill.getOtherChargesAmount())
+				.put("otherChargesDescription", bill.getOtherChargesDescription())
+				.put("totalAmount", bill.getTotalAmount())
+				.put("paidAmount", bill.getPaidAmount())
+				.put("balanceAmount", bill.getBalanceAmount())
+				.put("dueDate", bill.getDueDate() != null ? bill.getDueDate().toString() : null)
+				.put("notes", bill.getNotes())
+				.put("status", bill.getStatus().name())
+				.build();
 	}
 
 	private static String capitalize(String s) {

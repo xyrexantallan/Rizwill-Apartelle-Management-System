@@ -18,6 +18,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(
@@ -27,7 +28,7 @@ import jakarta.persistence.Table;
 				@Index(name = "idx_payments_tenant", columnList = "tenant_id"),
 				@Index(name = "idx_payments_date", columnList = "payment_date"),
 				@Index(name = "idx_payments_method", columnList = "method"),
-				@Index(name = "idx_payments_norm_ref", columnList = "normalized_reference_number")
+				@Index(name = "idx_payments_recorded_by", columnList = "recorded_by_id")
 		}
 )
 public class Payment {
@@ -69,6 +70,10 @@ public class Payment {
 	@ManyToOne(fetch = FetchType.LAZY, optional = false)
 	@JoinColumn(name = "recorded_by_id", nullable = false)
 	private User recordedBy;
+
+	@Version
+	@Column(nullable = false)
+	private Long version = 0L;
 
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
@@ -177,6 +182,10 @@ public class Payment {
 
 	public void setRecordedBy(User recordedBy) {
 		this.recordedBy = recordedBy;
+	}
+
+	public Long getVersion() {
+		return version;
 	}
 
 	public Instant getCreatedAt() {
