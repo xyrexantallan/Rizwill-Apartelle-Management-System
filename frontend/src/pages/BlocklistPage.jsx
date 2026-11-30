@@ -393,18 +393,18 @@ export function BlocklistPage() {
       {/* Add / Edit Blocklist Modal */}
       <ModalDialog open={modalMode !== null} onClose={() => !saving && setModalMode(null)} title={modalMode === 'add'
             ? 'Add to blocklist'
-            : `Edit blocklist entry — ${editingEntry?.fullName ?? ''}`} description="Active blocklist entries automatically block exact matches and warn staff on near-matches during visitor check-in." lightDismiss={!saving}>
+            : `Edit blocklist entry — ${editingEntry?.fullName ?? ''}`} description="Blocks exact matches on check-in; warns on near matches." lightDismiss={!saving}>
         <form onSubmit={handleSaveEntry} noValidate>
           {formErrors.form && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
               <AlertBanner variant="error" title="Save denied" message={formErrors.form}/>
             </div>)}
 
-          <FormField id={nameId} label="Full name" hint="Enter at least first and last name (minimum 2 parts)." required error={formErrors.fullName}>
+          <FormField id={nameId} label="Full name" hint="First and last name" required error={formErrors.fullName}>
             {(fieldProps) => (<input {...fieldProps} ref={nameRef} type="text" className="form-input" value={form.fullName} onChange={(e) => updateField('fullName', e.target.value)} maxLength={150} required autoFocus disabled={saving}/>)}
           </FormField>
 
           <div className="form-grid">
-            <FormField id={phoneId} label="Mobile number (optional)" hint="PH mobile format (09XXXXXXXXX) if known." error={formErrors.contactNumber}>
+            <FormField id={phoneId} label="Mobile number (optional)" hint="09XXXXXXXXX (if known)" error={formErrors.contactNumber}>
               {(fieldProps) => (<input {...fieldProps} ref={phoneRef} type="tel" inputMode="tel" className="form-input tabular-nums" value={form.contactNumber} onChange={(e) => updateField('contactNumber', e.target.value)} placeholder="0917 123 4567" disabled={saving}/>)}
             </FormField>
 
@@ -439,7 +439,7 @@ export function BlocklistPage() {
             </div>
           </fieldset>
 
-          {!form.permanent && (<FormField id={expiresId} label="Expires on" hint="Today or a future date. Entry switches to Expired after this date." required error={formErrors.expiresAt}>
+          {!form.permanent && (<FormField id={expiresId} label="Expires on" hint="Expires after this date" required error={formErrors.expiresAt}>
               {(fieldProps) => (<input {...fieldProps} ref={expiresRef} type="date" className="form-input tabular-nums" value={form.expiresAt} min={getTodayPhIso()} onChange={(e) => updateField('expiresAt', e.target.value)} required disabled={saving}/>)}
             </FormField>)}
 

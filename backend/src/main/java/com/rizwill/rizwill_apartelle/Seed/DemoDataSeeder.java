@@ -207,7 +207,7 @@ public class DemoDataSeeder implements ApplicationRunner {
 		b103a.setWaterAmount(new BigDecimal("150.00"));
 		b103a = billRepository.save(b103a);
 		savePayment("OR-" + ymCompact + "-0002", b103a, t103a, "3450.00", PaymentMethod.GCASH,
-				"1028 4931 0742 5", "1028493107425", today.minusDays(2), "Verified GCash receipt", activeCaretaker);
+				"1028493107425", "1028493107425", today.minusDays(2), "Verified GCash receipt", activeCaretaker);
 
 		// PAID via BANK_TRANSFER (with both electric & water meter readings: 310 -> 382 kWh * 12.50 = 900.00 + 14 -> 18 m3 * 50.00 = 200.00)
 		Bill b203 = saveBill(t203, r203, currentMonthStr, "7500.00", "1100.00", "200.00", "Wi-Fi router upgrade fee",
@@ -228,7 +228,7 @@ public class DemoDataSeeder implements ApplicationRunner {
 		Bill b102 = saveBill(t102, r102, prevMonthStr, "4500.00", "700.00", "0.00", null,
 				today.minusDays(8), BillStatus.PARTIAL, "2500.00", "2700.00", "Promised balance this Friday", activeCaretaker, null, null, null, null);
 		savePayment("OR-" + ymCompact + "-0004", b102, t102, "2500.00", PaymentMethod.GCASH,
-				"9041 7283 5519 2", "9041728355192", today.minusDays(5), "Partial rent installment", activeCaretaker);
+				"9041728355192", "9041728355192", today.minusDays(5), "Partial rent installment", activeCaretaker);
 
 		// OVERDUE UNPAID (24 days past due — oldest!)
 		saveBill(t201, r201, prevMonthStr, "4800.00", "600.00", "0.00", null,
@@ -384,44 +384,44 @@ public class DemoDataSeeder implements ApplicationRunner {
 		LocalDateTime insideTime2 = now.minusMinutes(45).isBefore(todayStart) ? todayStart.plusMinutes(5) : now.minusMinutes(45);
 
 		// 2 currently inside today
-		saveVisitor("Angela Marie Cruz", "09176123344", "Delivering home-cooked food", t101, 0, true,
+		saveVisitor("Angela Marie Cruz", "09176123344", "Delivering home-cooked food", t101, true,
 				insideTime1, null, activeCaretaker, VisitorEntryStatus.ALLOWED, BlocklistMatchType.NONE,
 				null, null, false, null);
 
-		saveVisitor("Patrick Ian Gomez", "09176123355", "Group project study session", t202a, 1, true,
+		saveVisitor("Patrick Ian Gomez", "09176123355", "Group project study session", t202a, true,
 				insideTime2, null, activeCaretaker, VisitorEntryStatus.ALLOWED, BlocklistMatchType.NONE,
 				null, null, false, null);
 
 		// 1 open visit from YESTERDAY (flaggedPreviousDay = true!)
-		saveVisitor("Dennis Kyle Villanueva", "09176123366", "Dropped off luggage and stayed late", t103a, 0, true,
+		saveVisitor("Dennis Kyle Villanueva", "09176123366", "Dropped off luggage and stayed late", t103a, true,
 				today.minusDays(1).atTime(19, 30), null, activeCaretaker, VisitorEntryStatus.ALLOWED,
 				BlocklistMatchType.NONE, null, null, false, null);
 
 		// Completed visits
-		saveVisitor("Shiela Mae Ramos", "09176123377", "Family visit", t203, 1, true,
+		saveVisitor("Shiela Mae Ramos", "09176123377", "Family visit", t203, true,
 				today.minusDays(1).atTime(14, 0), today.minusDays(1).atTime(16, 45), activeCaretaker,
 				VisitorEntryStatus.ALLOWED, BlocklistMatchType.NONE, null, null, false, null);
 
 		// Allowed visit with warningAcknowledged = true (near-match to Roberto Mendoza Jr.)
-		saveVisitor("Roberto Mendoz", "09185559876", "Parcel pickup from tenant", t301, 0, true,
+		saveVisitor("Roberto Mendoz", "09185559876", "Parcel pickup from tenant", t301, true,
 				today.minusDays(2).atTime(10, 15), today.minusDays(2).atTime(10, 45), activeCaretaker,
 				VisitorEntryStatus.ALLOWED, BlocklistMatchType.SIMILAR_NAME, blRoberto, null, true,
 				"Possible match with blocklist entry Roberto Mendoza Jr.; ID verified by caretaker as different person.");
 
 		// Denied TODAY by EXACT_PHONE (Juan Dela Cruz)
 		LocalDateTime deniedTime1 = now.minusHours(1).isBefore(todayStart) ? todayStart.plusMinutes(10) : now.minusHours(1);
-		saveVisitor("John Cruz", "09171234567", "Looking for friend in room 102", t102, 0, false,
+		saveVisitor("John Cruz", "09171234567", "Looking for friend in room 102", t102, false,
 				deniedTime1, null, activeCaretaker, VisitorEntryStatus.DENIED, BlocklistMatchType.EXACT_PHONE,
 				blJuan, "This number is on the blocklist as Juan Dela Cruz. Entry denied.", false, null);
 
 		// Denied TODAY by EXACT_NAME (Carla Villanueva with different phone)
 		LocalDateTime deniedTime2 = now.minusMinutes(25).isBefore(todayStart) ? todayStart.plusMinutes(20) : now.minusMinutes(25);
-		saveVisitor("Villanueva, Carla", "09178829911", "Visiting tenant", t201, 0, false,
+		saveVisitor("Villanueva, Carla", "09178829911", "Visiting tenant", t201, false,
 				deniedTime2, null, activeCaretaker, VisitorEntryStatus.DENIED, BlocklistMatchType.EXACT_NAME,
 				blCarla, "This name matches Carla Villanueva on the blocklist. Entry denied.", false, null);
 
 		// Earlier denied visit (Roberto Mendoza Jr.)
-		saveVisitor("Roberto Mendoza Jr.", "09185551234", "Demanding to enter room 103", t103b, 0, false,
+		saveVisitor("Roberto Mendoza Jr.", "09185551234", "Demanding to enter room 103", t103b, false,
 				today.minusDays(3).atTime(18, 10), null, activeCaretaker, VisitorEntryStatus.DENIED,
 				BlocklistMatchType.EXACT_PHONE, blRoberto,
 				"This number is on the blocklist as Roberto Mendoza Jr.. Entry denied.", false, null);
@@ -636,7 +636,7 @@ public class DemoDataSeeder implements ApplicationRunner {
 	}
 
 	private VisitorLog saveVisitor(
-			String name, String contact, String purpose, Tenant tenant, int companions, boolean hostConfirmed,
+			String name, String contact, String purpose, Tenant tenant, boolean hostConfirmed,
 			LocalDateTime timeIn, LocalDateTime timeOut, User recordedBy, VisitorEntryStatus status,
 			BlocklistMatchType matchType, BlocklistEntry matchedEntry, String denialReason,
 			boolean warningAck, String warningDetails
@@ -649,7 +649,7 @@ public class DemoDataSeeder implements ApplicationRunner {
 		v.setTenant(tenant);
 		v.setRoomNumberSnapshot(tenant.getRoom() != null ? tenant.getRoom().getRoomNumber() : null);
 		v.setRoomStatusSnapshot(tenant.getRoom() != null ? tenant.getRoom().getStatus() : null);
-		v.setCompanionCount(companions);
+		v.setIdVerified(true);
 		v.setHostConfirmed(hostConfirmed);
 		v.setTimeIn(timeIn);
 		v.setTimeOut(timeOut);

@@ -460,7 +460,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09176667788",
 								"purpose", "Delivery",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true
 						))))
 				.andExpect(status().isOk())
@@ -494,14 +494,14 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09175551234",
 								"purpose", "Visit",
 								"tenantId", movedOutTenant.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true
 						))))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("TENANT_MOVED_OUT"));
 		assertThat(visitorLogRepository.count()).isZero();
 
-		// 1b. DENIED (not saved): invalid visitor name, symbol-only purpose, or excessive companionCount
+		// 1b. DENIED (not saved): invalid visitor name, symbol-only purpose, or missing physical ID verification
 		mockMvc.perform(post("/api/visitors/check-in")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -510,7 +510,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09175551234",
 								"purpose", "Visit",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true
 						))))
 				.andExpect(status().isUnprocessableContent())
@@ -524,7 +524,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09175551234",
 								"purpose", "...",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true
 						))))
 				.andExpect(status().isUnprocessableContent())
@@ -535,16 +535,16 @@ class VisitorAndBlocklistIntegrationTest {
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(objectMapper.writeValueAsString(Map.of(
 								"visitorName", "Clean Visitor",
-								"contactNumber", "09175551234",
 								"purpose", "Family visit",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 25,
+								"idVerified", false,
 								"hostConfirmed", true
 						))))
 				.andExpect(status().isUnprocessableContent())
-				.andExpect(jsonPath("$.code").value("INVALID_COMPANION_COUNT"));
+				.andExpect(jsonPath("$.code").value("ID_VERIFICATION_REQUIRED"));
+		assertThat(visitorLogRepository.count()).isZero();
 
-		// 2. SAVED AS DENIED: invalid/fake phones
+		// 2. SAVED AS DENIED: invalid/fake phones (when optional phone is entered)
 		mockMvc.perform(post("/api/visitors/check-in")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -553,7 +553,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09111111111",
 								"purpose", "Visit",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", false
 						))))
 				.andExpect(status().isOk())
@@ -570,7 +570,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "12345",
 								"purpose", "Visit",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", false
 						))))
 				.andExpect(status().isOk())
@@ -586,7 +586,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "+63 (918) 444-5566",
 								"purpose", "Delivery",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", false
 						))))
 				.andExpect(status().isOk())
@@ -606,7 +606,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09179990011",
 								"purpose", "Personal visit",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 1,
+								"idVerified", true,
 								"hostConfirmed", true
 						))))
 				.andExpect(status().isOk())
@@ -639,11 +639,12 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "+63 917-555-8192",
 								"purpose", "Family visit",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 2,
+								"idVerified", true,
 								"hostConfirmed", true
 						))))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.decision").value("ALLOWED"))
+				.andExpect(jsonPath("$.visitorLog.idVerified").value(true))
 				.andExpect(jsonPath("$.visitorLog.contactNumber").value("09175558192"))
 				.andExpect(jsonPath("$.visitorLog.roomNumberSnapshot").value("V101"))
 				.andExpect(jsonPath("$.visitorLog.roomStatusSnapshot").value("OCCUPIED"));
@@ -658,12 +659,41 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "0917 555 8192",
 								"purpose", "Second entry without timeout",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true
 						))))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("OPEN_VISIT_EXISTS"));
 		assertThat(visitorLogRepository.count()).isEqualTo(countBeforeDup);
+
+		// 7. ALLOWED check-in WITHOUT optional contactNumber (ID verified), and duplicate open visit blocked by name
+		mockMvc.perform(post("/api/visitors/check-in")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"visitorName", "No Phone Visitor",
+								"purpose", "Parcel drop-off",
+								"tenantId", activeTenantB.getId(),
+								"idVerified", true,
+								"hostConfirmed", true
+						))))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.decision").value("ALLOWED"))
+				.andExpect(jsonPath("$.visitorLog.idVerified").value(true))
+				.andExpect(jsonPath("$.visitorLog.contactNumber").value(nullValue()));
+
+		mockMvc.perform(post("/api/visitors/check-in")
+						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(objectMapper.writeValueAsString(Map.of(
+								"visitorName", "No Phone Visitor",
+								"purpose", "Re-entry without timeout",
+								"tenantId", activeTenantB.getId(),
+								"idVerified", true,
+								"hostConfirmed", true
+						))))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("OPEN_VISIT_EXISTS"));
 	}
 
 	@Test
@@ -692,7 +722,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09173331122",
 								"purpose", "Visit",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true,
 								"proceedDespiteWarning", false
 						))))
@@ -712,7 +742,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09173331122",
 								"purpose", "Visit",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true
 						))))
 				.andExpect(status().isOk())
@@ -730,7 +760,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09173331122",
 								"purpose", "Verified different person",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true,
 								"proceedDespiteWarning", true
 						))))
@@ -751,7 +781,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09178889901",
 								"purpose", "Study group",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true,
 								"proceedDespiteWarning", false
 						))))
@@ -769,7 +799,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09178889901",
 								"purpose", "Study group",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true,
 								"proceedDespiteWarning", true
 						))))
@@ -804,7 +834,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09172228899",
 								"purpose", "Drop off",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true
 						))))
 				.andExpect(status().isOk())
@@ -825,7 +855,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09000000000",
 								"purpose", "Unknown",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", false
 						))))
 				.andExpect(status().isOk())
@@ -883,7 +913,7 @@ class VisitorAndBlocklistIntegrationTest {
 		allowDeniedBody.put("contactNumber", "09172221100");
 		allowDeniedBody.put("purpose", "Updated");
 		allowDeniedBody.put("tenantId", activeTenantA.getId());
-		allowDeniedBody.put("companionCount", 0);
+		allowDeniedBody.put("idVerified", true);
 		allowDeniedBody.put("hostConfirmed", true);
 		allowDeniedBody.put("status", "ALLOWED");
 
@@ -900,7 +930,7 @@ class VisitorAndBlocklistIntegrationTest {
 		timeoutDeniedEdit.put("contactNumber", "09000000000");
 		timeoutDeniedEdit.put("purpose", "Unknown");
 		timeoutDeniedEdit.put("tenantId", activeTenantA.getId());
-		timeoutDeniedEdit.put("companionCount", 0);
+		timeoutDeniedEdit.put("idVerified", true);
 		timeoutDeniedEdit.put("hostConfirmed", false);
 		timeoutDeniedEdit.put("timeOut", LocalDateTime.now(clock).plusMinutes(10).toString());
 
@@ -917,7 +947,7 @@ class VisitorAndBlocklistIntegrationTest {
 		changeTimeIn.put("contactNumber", "09172228899");
 		changeTimeIn.put("purpose", "Drop off");
 		changeTimeIn.put("tenantId", activeTenantA.getId());
-		changeTimeIn.put("companionCount", 0);
+		changeTimeIn.put("idVerified", true);
 		changeTimeIn.put("hostConfirmed", true);
 		changeTimeIn.put("timeIn", storedTimeIn.minusHours(2).toString());
 
@@ -937,7 +967,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09172228899",
 								"purpose", "Drop off",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true
 						))))
 				.andExpect(status().isUnprocessableContent())
@@ -951,7 +981,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09176548210",
 								"purpose", "Drop off",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true
 						))))
 				.andExpect(status().isUnprocessableContent())
@@ -965,7 +995,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09123456789",
 								"purpose", "Drop off",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true
 						))))
 				.andExpect(status().isUnprocessableContent())
@@ -980,7 +1010,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09172228899",
 								"purpose", "Drop off",
 								"tenantId", movedOutTenant.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true
 						))))
 				.andExpect(status().isUnprocessableContent())
@@ -992,7 +1022,7 @@ class VisitorAndBlocklistIntegrationTest {
 		validEdit.put("contactNumber", "+63 917-222-8800");
 		validEdit.put("purpose", "Updated drop off");
 		validEdit.put("tenantId", activeTenantB.getId());
-		validEdit.put("companionCount", 1);
+		validEdit.put("idVerified", true);
 		validEdit.put("hostConfirmed", true);
 		validEdit.put("timeOut", storedTimeIn.plusMinutes(45).toString());
 
@@ -1055,7 +1085,7 @@ class VisitorAndBlocklistIntegrationTest {
 		prevDayOpen.setTenant(activeTenantA);
 		prevDayOpen.setRoomNumberSnapshot("V101");
 		prevDayOpen.setRoomStatusSnapshot(RoomStatus.OCCUPIED);
-		prevDayOpen.setCompanionCount(0);
+		prevDayOpen.setIdVerified(true);
 		prevDayOpen.setHostConfirmed(true);
 		prevDayOpen.setTimeIn(LocalDateTime.now(clock).minusDays(1).withHour(21).withMinute(0));
 		prevDayOpen.setRecordedBy(landlordUser);
@@ -1072,7 +1102,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09174827890",
 								"purpose", "Lunch visit",
 								"tenantId", activeTenantA.getId(),
-								"companionCount", 0,
+								"idVerified", true,
 								"hostConfirmed", true
 						))))
 				.andExpect(status().isOk())
@@ -1090,7 +1120,7 @@ class VisitorAndBlocklistIntegrationTest {
 									"contactNumber", "09111111111",
 									"purpose", "Attempt " + i,
 									"tenantId", activeTenantA.getId(),
-									"companionCount", 0,
+									"idVerified", true,
 									"hostConfirmed", false
 							))))
 					.andExpect(status().isOk())

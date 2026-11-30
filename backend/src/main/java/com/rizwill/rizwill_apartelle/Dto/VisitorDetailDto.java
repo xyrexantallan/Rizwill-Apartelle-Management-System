@@ -21,7 +21,7 @@ public record VisitorDetailDto(
 		TenantStatus tenantStatus,
 		String roomNumberSnapshot,
 		RoomStatus roomStatusSnapshot,
-		Integer companionCount,
+		boolean idVerified,
 		boolean hostConfirmed,
 		LocalDateTime timeIn,
 		LocalDateTime timeOut,
