@@ -8,6 +8,7 @@ public record RepairSummaryDto(
 		BigDecimal monthlyRepairCost,
 		String month,
 		BigDecimal autoApproveLimit,
-		long urgentPendingCount
+		long urgentPendingCount,
+		BigDecimal caretakerOverrunPercent
 ) {
 }

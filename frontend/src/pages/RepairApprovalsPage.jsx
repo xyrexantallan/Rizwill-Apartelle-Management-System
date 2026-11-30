@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Check, CheckCircle2, ChevronDown, ChevronUp, Clock, RefreshCw, XCircle, } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Check, CheckCircle2, ChevronDown, ChevronUp, Clock, RefreshCw, Settings, XCircle, } from 'lucide-react';
 import { apiGet, apiPost, ApiError } from '../api/client';
 import '../styles/pages-money.css';
 import { AlertBanner, AppShell, ConfirmDialog, EmptyState, KeyTag, LoadingState, PesoAmount, StatusChip, } from '../components';
@@ -119,6 +120,10 @@ export function RepairApprovalsPage() {
             <PesoAmount amount={autoApproveLimit}/>
           </strong>
         </p>
+        <Link to="/settings" className="btn btn-sm btn-ghost money-touch-target">
+          <Settings size={14} aria-hidden="true"/>
+          <span>System settings</span>
+        </Link>
       </div>
 
       {/* Main Queue */}
