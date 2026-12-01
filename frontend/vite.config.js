@@ -10,6 +10,13 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:8080',
         changeOrigin: true,
+        configure: (proxy) => {
+          // Strip the LAN browser Origin header on proxied dev requests so Spring's
+          // CORS filter doesn't reject same-origin `/api` calls made from a phone/LAN IP.
+          proxy.on('proxyReq', (proxyReq) => {
+            proxyReq.removeHeader('origin');
+          });
+        },
       },
     },
   },
