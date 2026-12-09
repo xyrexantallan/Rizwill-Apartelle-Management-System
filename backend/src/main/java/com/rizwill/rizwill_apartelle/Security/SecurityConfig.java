@@ -109,7 +109,6 @@ public class SecurityConfig {
 			}
 		}
 		if (appProperties.getCors().isAllowLocalhost()) {
-			// Vite moves to 5174, 5175... when 5173 is busy, so allow local dev ports only when opted in.
 			origins.add("http://localhost:[*]");
 			origins.add("http://127.0.0.1:[*]");
 		}

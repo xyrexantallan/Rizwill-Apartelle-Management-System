@@ -10,7 +10,6 @@ import org.springframework.stereotype.Component;
 public class AppProperties {
 
 	private final Jwt jwt = new Jwt();
-	private final Landlord landlord = new Landlord();
 	private final Repair repair = new Repair();
 	private final Frontend frontend = new Frontend();
 	private final Cors cors = new Cors();
@@ -18,10 +17,6 @@ public class AppProperties {
 
 	public Jwt getJwt() {
 		return jwt;
-	}
-
-	public Landlord getLandlord() {
-		return landlord;
 	}
 
 	public Repair getRepair() {
@@ -61,47 +56,9 @@ public class AppProperties {
 		}
 	}
 
-	public static class Landlord {
-		private String email;
-		private String password;
-		private String name;
-		private boolean mustChangePassword = true;
-
-		public String getEmail() {
-			return email;
-		}
-
-		public void setEmail(String email) {
-			this.email = email;
-		}
-
-		public String getPassword() {
-			return password;
-		}
-
-		public void setPassword(String password) {
-			this.password = password;
-		}
-
-		public String getName() {
-			return name;
-		}
-
-		public void setName(String name) {
-			this.name = name;
-		}
-
-		public boolean isMustChangePassword() {
-			return mustChangePassword;
-		}
-
-		public void setMustChangePassword(boolean mustChangePassword) {
-			this.mustChangePassword = mustChangePassword;
-		}
-	}
-
 	public static class Repair {
 		private BigDecimal autoApproveLimit = new BigDecimal("500.00");
+		private BigDecimal caretakerOverrunPercent = new BigDecimal("20.00");
 
 		public BigDecimal getAutoApproveLimit() {
 			return autoApproveLimit;
@@ -109,6 +66,14 @@ public class AppProperties {
 
 		public void setAutoApproveLimit(BigDecimal autoApproveLimit) {
 			this.autoApproveLimit = autoApproveLimit;
+		}
+
+		public BigDecimal getCaretakerOverrunPercent() {
+			return caretakerOverrunPercent;
+		}
+
+		public void setCaretakerOverrunPercent(BigDecimal caretakerOverrunPercent) {
+			this.caretakerOverrunPercent = caretakerOverrunPercent;
 		}
 	}
 

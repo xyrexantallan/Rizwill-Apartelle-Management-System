@@ -1,5 +1,3 @@
-/* Ops pages (Rooms, Tenants, Visitor Log, Blocklist) layout refinements */
-
 .visitor-checkin-form .form-field {
   margin-block-end: var(--space-2);
 }

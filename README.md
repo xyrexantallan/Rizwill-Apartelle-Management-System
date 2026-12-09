@@ -13,7 +13,7 @@ Boarding house owners currently track rooms, tenants, utility charges, and repai
 - **Landlord:** Full access across all modules, including User Management, Audit Trail, Repair Approvals, auto-approve limit settings, and sensitive edits/voids/deletions.
 - **Caretaker:** Operational access for rooms, tenants, billing, payments, repair submissions/completions (within the +20% cost-overrun guard), visitor check-ins, and adding blocklist entries.
 
-_Note: There is no public self-registration and no tenant portal. The initial Landlord account is bootstrapped automatically on first startup._
+_Note: There is no public self-registration and no tenant portal. The initial Landlord account is added directly to the `users` table (no automatic seeder/bootstrap)._
 
 ## Features
 
@@ -43,8 +43,8 @@ _Note: There is no public self-registration and no tenant portal. The initial La
 
 ## Setup Steps
 
-1. Start **MySQL 8.0** (or **XAMPP MariaDB**) on port `3306`. Verify database credentials and optional `.env` overrides in `backend/src/main/resources/application.properties` (`APP_SEED_DEMO_DATA=false` keeps a clean-slate database with only the Landlord account; set `APP_SEED_DEMO_DATA=true` to seed sample data).
-2. Run the backend test suite (`cd backend` then `.\mvnw.cmd test` — runs all 49 tests against an isolated H2 database).
+1. Start **MySQL 8.0** (or **XAMPP MariaDB**) on port `3306`. Verify database credentials and optional `.env` overrides in `backend/src/main/resources/application.properties`, then insert your initial `LANDLORD` account into `users`.
+2. Run the backend test suite (`cd backend` then `.\mvnw.cmd test` — runs all 47 tests against an isolated H2 database).
 3. Start the Spring Boot backend (`cd backend` then `.\mvnw.cmd spring-boot:run`) so the API is live at `http://localhost:8080`.
 4. In a new terminal, go to `frontend`, run `npm install`, then run `npm run dev` and open `http://localhost:5173`.
 

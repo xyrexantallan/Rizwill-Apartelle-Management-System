@@ -1,19 +1,9 @@
-/* Page-specific styles for billing, payments, statements, and repairs screens */
-/* Strictly uses the 9-color Rizwill palette variables from tokens.css */
-
 .money-month-input {
   width: auto;
   min-height: var(--tap-target-min);
   padding: 6px 10px;
 }
 
-.money-tel-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* Collection handover ruled strip (PaymentsPage) */
 .handover-strip {
   border: 1px solid var(--color-ruled-line);
   border-inline-start: 3px solid var(--color-wall-teal);
@@ -82,7 +72,6 @@
   border-block-start: 1px solid var(--color-ruled-line);
 }
 
-/* Electricity & Water meter reading sub-panel (BillingPage) */
 .utility-group-box {
   border: 1px solid var(--color-ruled-line);
   border-radius: var(--radius-sheet);
@@ -141,7 +130,6 @@
   color: var(--color-ink);
 }
 
-/* Bulk monthly bill generation modal table */
 dialog.modal-dialog.modal-dialog--bulk {
   width: min(1180px, calc(100dvw - 32px));
 }
@@ -315,10 +303,6 @@ dialog.modal-dialog.modal-dialog--bulk {
 }
 
 @media (max-width: 768px) {
-  .money-tel-link {
-    min-height: var(--tap-target-min);
-  }
-
   .meter-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -337,10 +321,6 @@ dialog.modal-dialog.modal-dialog--bulk {
 }
 
 @media print {
-  .money-tel-link {
-    min-height: auto;
-  }
-
   .handover-strip {
     display: none !important;
   }

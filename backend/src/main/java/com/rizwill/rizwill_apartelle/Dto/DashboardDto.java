@@ -5,11 +5,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
-import com.rizwill.rizwill_apartelle.Entity.RepairCategory;
-import com.rizwill.rizwill_apartelle.Entity.RepairPriority;
-import com.rizwill.rizwill_apartelle.Entity.RoomStatus;
-import com.rizwill.rizwill_apartelle.Entity.RoomType;
-import com.rizwill.rizwill_apartelle.Entity.BlocklistMatchType;
+import com.rizwill.rizwill_apartelle.Enum.RepairCategory;
+import com.rizwill.rizwill_apartelle.Enum.RepairPriority;
+import com.rizwill.rizwill_apartelle.Enum.RoomStatus;
+import com.rizwill.rizwill_apartelle.Enum.RoomType;
 
 public record DashboardDto(
 		LocalDate asOfDate,
@@ -75,7 +74,6 @@ public record DashboardDto(
 			String maskedContactNumber,
 			String tenantName,
 			String roomNumber,
-			RoomStatus roomStatus,
 			LocalDateTime timeIn,
 			Long elapsedMinutes,
 			boolean flaggedPreviousDay
@@ -88,7 +86,6 @@ public record DashboardDto(
 			String maskedContactNumber,
 			String tenantName,
 			String roomNumber,
-			BlocklistMatchType matchType,
 			String matchedBlocklistName,
 			String denialReason,
 			LocalDateTime timeIn
