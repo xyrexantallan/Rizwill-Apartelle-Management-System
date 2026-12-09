@@ -2,7 +2,7 @@ package com.rizwill.rizwill_apartelle.Dto;
 
 import java.math.BigDecimal;
 
-import com.rizwill.rizwill_apartelle.Entity.RoomType;
+import com.rizwill.rizwill_apartelle.Enum.RoomType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -19,9 +19,6 @@ public record CreateRoomRequest(
 		Integer capacity,
 
 		@NotNull(message = "Monthly rate is required.")
-		BigDecimal monthlyRate,
-
-		@Size(max = 1000, message = "Notes must not exceed 1000 characters.")
-		String notes
+		BigDecimal monthlyRate
 ) {
 }

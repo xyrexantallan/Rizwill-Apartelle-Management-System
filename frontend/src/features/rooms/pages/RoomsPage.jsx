@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Ban, CheckCircle2, Eye, LayoutGrid, Pencil, Plus, RotateCcw, Search, Table2, } from 'lucide-react';
-import { apiGet, apiPatch, apiPost, apiPut, ApiError, buildQueryString } from '../api/client';
-import { AlertBanner, AppShell, ConfirmDialog, EmptyState, FormField, KeyTag, LoadingState, ModalDialog, Pagination, PesoAmount, ResponsiveTable, StatusChip, } from '../components';
-import { useAuth } from '../context/useAuth';
-import { formatPhDate, formatPhPhoneDisplay } from '../utils/format';
+import { apiGet, apiPatch, apiPost, apiPut, ApiError, buildQueryString } from '../../../shared/api/client';
+import { AlertBanner, AppShell, ConfirmDialog, EmptyState, FormField, KeyTag, LoadingState, ModalDialog, Pagination, PesoAmount, ResponsiveTable, StatusChip, } from '../../../shared/components';
+import { useAuth } from '../../../shared/context/useAuth';
+import { formatPhDate, formatPhPhoneDisplay } from '../../../shared/utils/format';
 const PAGE_SIZE = 12;
 const ROOM_TYPE_LABELS = {
     SINGLE: 'Single',
@@ -19,7 +19,6 @@ const DEFAULT_FORM = {
     type: 'SINGLE',
     capacity: '1',
     monthlyRate: '',
-    notes: '',
 };
 function validateRoomForm(form) {
     const errors = {};
@@ -56,7 +55,6 @@ export function RoomsPage() {
     const [loading, setLoading] = useState(true);
     const [loadError, setLoadError] = useState(null);
     const [banner, setBanner] = useState(null);
-    // View & filters
     const [viewMode, setViewMode] = useState('grid');
     const [searchInput, setSearchInput] = useState('');
     const [searchQuery, setSearchQuery] = useState('');
@@ -64,30 +62,26 @@ export function RoomsPage() {
     const [typeFilter, setTypeFilter] = useState('');
     const [page, setPage] = useState(0);
     const [refreshTick, setRefreshTick] = useState(0);
-    // Add / Edit modal
     const [modalMode, setModalMode] = useState(null);
     const [editingRoom, setEditingRoom] = useState(null);
     const [form, setForm] = useState(DEFAULT_FORM);
     const [formErrors, setFormErrors] = useState({});
     const [saving, setSaving] = useState(false);
     const savingRef = useRef(false);
-    // Detail modal
     const [detailRoom, setDetailRoom] = useState(null);
     const [detailLoading, setDetailLoading] = useState(false);
     const [detailError, setDetailError] = useState(null);
     const detailReqRef = useRef(0);
-    // Status toggle confirm
     const [statusTarget, setStatusTarget] = useState(null);
     const [togglingStatus, setTogglingStatus] = useState(false);
     const togglingStatusRef = useRef(false);
-    const searchId = useId();
-    const statusId = useId();
-    const typeId = useId();
-    const roomNumId = useId();
-    const roomTypeId = useId();
-    const capacityId = useId();
-    const rateId = useId();
-    const notesId = useId();
+    const searchId = 'rooms-search';
+    const statusId = 'rooms-status';
+    const typeId = 'rooms-type';
+    const roomNumId = 'room-number';
+    const roomTypeId = 'room-type';
+    const capacityId = 'room-capacity';
+    const rateId = 'room-rate';
     const roomNumRef = useRef(null);
     const capacityRef = useRef(null);
     const rateRef = useRef(null);
@@ -155,7 +149,6 @@ export function RoomsPage() {
             type: room.type,
             capacity: String(room.capacity),
             monthlyRate: String(room.monthlyRate),
-            notes: room.notes ?? '',
         });
         setFormErrors({});
     };
@@ -189,7 +182,6 @@ export function RoomsPage() {
     const updateFormField = (key, value) => {
         const nextForm = { ...form, [key]: value };
         setForm(nextForm);
-        // Live as-you-type validation for roomNumber, capacity & monthlyRate
         if (key === 'capacity' || key === 'monthlyRate' || key === 'roomNumber') {
             const checked = validateRoomForm(nextForm);
             const errKey = key;
@@ -223,7 +215,6 @@ export function RoomsPage() {
             type: form.type,
             capacity: Number(form.capacity),
             monthlyRate: Number(form.monthlyRate),
-            notes: form.notes.trim() || null,
         };
         savingRef.current = true;
         setSaving(true);
@@ -289,7 +280,6 @@ export function RoomsPage() {
             setTogglingStatus(false);
         }
     };
-    // Property-wide plain-text summary counts
     const totalCount = allRooms.length;
     const occupiedCount = allRooms.filter((r) => r.status === 'OCCUPIED').length;
     const availableCount = allRooms.filter((r) => r.status === 'AVAILABLE').length;
@@ -301,7 +291,6 @@ export function RoomsPage() {
         </button>) : undefined}>
       {banner && (<AlertBanner variant={banner.variant} title={banner.variant === 'error' ? 'Action denied' : undefined} message={banner.message} onDismiss={() => setBanner(null)}/>)}
 
-      {/* Plain-text occupancy summary line + Grid/Table toggle */}
       <div className="ledger-toolbar-row">
         <p className="ledger-summary-line">
           {totalCount > 0 ? (<>
@@ -326,12 +315,16 @@ export function RoomsPage() {
         </div>
       </div>
 
-      {/* Search & filter bar */}
       <search>
         <form className="filter-bar" onSubmit={handleFilterSubmit}>
-          <div className="filter-field" style={{ flex: '2 1 220px' }}>
-            <label htmlFor={searchId}>Search room number or notes</label>
-            <input id={searchId} type="search" className="form-input" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="e.g. 101, 204, balcony"/>
+          <div className="filter-field filter-field--search">
+            <label htmlFor={searchId}>Search room number</label>
+            <div className="filter-search-group">
+              <input id={searchId} type="search" className="form-input" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="e.g. 101, 204-A"/>
+              <button type="submit" className="btn btn-secondary" aria-label="Search rooms">
+                <Search size={16} aria-hidden="true"/>
+              </button>
+            </div>
           </div>
 
           <div className="filter-field">
@@ -360,16 +353,12 @@ export function RoomsPage() {
             </select>
           </div>
 
-          <div className="button-row">
-            <button type="submit" className="btn btn-secondary">
-              <Search size={16} aria-hidden="true"/>
-              <span>Filter</span>
-            </button>
-            {hasFilters && (<button type="button" className="btn btn-ghost" onClick={handleClearFilters}>
+          {hasFilters && (<div className="button-row">
+              <button type="button" className="btn btn-secondary" onClick={handleClearFilters}>
                 <RotateCcw size={15} aria-hidden="true"/>
                 <span>Clear</span>
-              </button>)}
-          </div>
+              </button>
+            </div>)}
         </form>
       </search>
 
@@ -389,7 +378,7 @@ export function RoomsPage() {
                     const activeCount = room.activeTenantCount ?? 0;
                     return (<article key={room.id} className="room-card">
                     <div className="room-card-top">
-                      <KeyTag roomNumber={room.roomNumber} status={room.status} size="md" onClick={() => openDetailModal(room)}/>
+                      <KeyTag roomNumber={room.roomNumber} status={room.status} size="md"/>
                       <span className="text-sm text-muted">
                         {ROOM_TYPE_LABELS[room.type] ?? room.type}
                       </span>
@@ -410,17 +399,11 @@ export function RoomsPage() {
                       </div>
                     </div>
 
-                    {room.notes && <p className="room-card-notes">{room.notes}</p>}
-
                     <div className="room-card-actions">
                       <button type="button" className="btn btn-sm btn-secondary" onClick={() => openDetailModal(room)} aria-label={`View room ${room.roomNumber}`}>
                         <Eye size={14} aria-hidden="true"/>
                         <span>Details</span>
                       </button>
-                      {isLandlord && (<button type="button" className="btn btn-sm btn-secondary" onClick={() => openEditModal(room)} aria-label={`Edit room ${room.roomNumber}`}>
-                          <Pencil size={14} aria-hidden="true"/>
-                          <span>Edit</span>
-                        </button>)}
                       {room.status === 'UNAVAILABLE' ? (<button type="button" className="btn btn-sm btn-secondary" onClick={() => setStatusTarget({ room, nextStatus: 'AVAILABLE' })} aria-label={`Mark room ${room.roomNumber} available`}>
                           <CheckCircle2 size={14} aria-hidden="true"/>
                           <span>Set available</span>
@@ -443,7 +426,6 @@ export function RoomsPage() {
                     Monthly rate
                   </th>
                   <th scope="col">Status</th>
-                  <th scope="col">Notes</th>
                   <th scope="col" className="col-actions">
                     Actions
                   </th>
@@ -454,7 +436,7 @@ export function RoomsPage() {
                     const activeCount = room.activeTenantCount ?? 0;
                     return (<tr key={room.id}>
                       <th scope="row" data-label="Room">
-                        <KeyTag roomNumber={room.roomNumber} status={room.status} size="sm" onClick={() => openDetailModal(room)}/>
+                        <KeyTag roomNumber={room.roomNumber} status={room.status} size="sm"/>
                       </th>
                       <td data-label="Type">{ROOM_TYPE_LABELS[room.type] ?? room.type}</td>
                       <td data-label="Occupancy" className="col-num">
@@ -474,19 +456,12 @@ export function RoomsPage() {
                                 ? 'Available'
                                 : 'Unavailable'}/>
                       </td>
-                      <td data-label="Notes" className="text-muted">
-                        {room.notes || '—'}
-                      </td>
                       <td data-label="Actions" className="col-actions">
                         <div className="row-actions">
                           <button type="button" className="btn btn-sm btn-secondary" onClick={() => openDetailModal(room)} aria-label={`View room ${room.roomNumber}`}>
                             <Eye size={14} aria-hidden="true"/>
                             <span>Details</span>
                           </button>
-                          {isLandlord && (<button type="button" className="btn btn-sm btn-secondary" onClick={() => openEditModal(room)} aria-label={`Edit room ${room.roomNumber}`}>
-                              <Pencil size={14} aria-hidden="true"/>
-                              <span>Edit</span>
-                            </button>)}
                           {room.status === 'UNAVAILABLE' ? (<button type="button" className="btn btn-sm btn-secondary" onClick={() => setStatusTarget({ room, nextStatus: 'AVAILABLE' })}>
                               Set available
                             </button>) : (<button type="button" className="btn btn-sm btn-danger-outline" onClick={() => setStatusTarget({ room, nextStatus: 'UNAVAILABLE' })}>
@@ -502,7 +477,6 @@ export function RoomsPage() {
           {roomsPage && (<Pagination page={roomsPage.page} totalPages={roomsPage.totalPages} totalElements={roomsPage.totalElements} size={roomsPage.size} onPageChange={setPage}/>)}
         </>)}
 
-      {/* Add / Edit Room Modal */}
       <ModalDialog open={modalMode !== null} onClose={() => !saving && setModalMode(null)} title={modalMode === 'add' ? 'Add room' : `Edit room ${editingRoom?.roomNumber ?? ''}`} description={modalMode === 'edit' && editingRoom
             ? `Currently occupied by ${editingRoom.activeTenantCount ?? 0} active ${(editingRoom.activeTenantCount ?? 0) === 1 ? 'tenant' : 'tenants'}.`
             : 'New rooms start as Available and automatically switch to Occupied when at capacity.'} lightDismiss={!saving} busy={saving}>
@@ -513,31 +487,27 @@ export function RoomsPage() {
 
           <div className="form-grid">
             <FormField id={roomNumId} label="Room number" hint="e.g. 101, 204-A" required error={formErrors.roomNumber}>
-              {(fieldProps) => (<input {...fieldProps} ref={roomNumRef} type="text" className="form-input" value={form.roomNumber} onChange={(e) => updateFormField('roomNumber', e.target.value)} maxLength={30} required autoFocus disabled={saving}/>)}
+              <input id={roomNumId} ref={roomNumRef} type="text" className="form-input" value={form.roomNumber} onChange={(e) => updateFormField('roomNumber', e.target.value)} maxLength={30} required autoFocus disabled={saving} aria-invalid={Boolean(formErrors.roomNumber)}/>
             </FormField>
 
             <FormField id={roomTypeId} label="Room type" required>
-              {(fieldProps) => (<select {...fieldProps} className="form-select" value={form.type} onChange={(e) => updateFormField('type', e.target.value)} disabled={saving}>
+              <select id={roomTypeId} className="form-select" value={form.type} onChange={(e) => updateFormField('type', e.target.value)} disabled={saving}>
                   {ROOM_TYPES.map((rt) => (<option key={rt} value={rt}>
                       {ROOM_TYPE_LABELS[rt]}
                     </option>))}
-                </select>)}
+                </select>
             </FormField>
 
             <FormField id={capacityId} label="Capacity (beds)" hint={modalMode === 'edit' && editingRoom
             ? `1–20 beds (min ${editingRoom.activeTenantCount ?? 0} occupied)`
             : '1–20 beds'} required error={formErrors.capacity}>
-              {(fieldProps) => (<input {...fieldProps} ref={capacityRef} type="number" inputMode="numeric" min={1} max={20} step={1} className="form-input tabular-nums" value={form.capacity} onChange={(e) => updateFormField('capacity', e.target.value)} required disabled={saving}/>)}
+              <input id={capacityId} ref={capacityRef} type="number" inputMode="numeric" min={1} max={20} step={1} className="form-input tabular-nums" value={form.capacity} onChange={(e) => updateFormField('capacity', e.target.value)} required disabled={saving} aria-invalid={Boolean(formErrors.capacity)}/>
             </FormField>
 
             <FormField id={rateId} label="Monthly rate (₱)" hint="Up to ₱500,000/month" required error={formErrors.monthlyRate}>
-              {(fieldProps) => (<input {...fieldProps} ref={rateRef} type="number" inputMode="decimal" min="0.01" max="500000" step="0.01" className="form-input tabular-nums" value={form.monthlyRate} onChange={(e) => updateFormField('monthlyRate', e.target.value)} placeholder="4500.00" required disabled={saving}/>)}
+              <input id={rateId} ref={rateRef} type="number" inputMode="decimal" min="0.01" max="500000" step="0.01" className="form-input tabular-nums" value={form.monthlyRate} onChange={(e) => updateFormField('monthlyRate', e.target.value)} placeholder="4500.00" required disabled={saving} aria-invalid={Boolean(formErrors.monthlyRate)}/>
             </FormField>
           </div>
-
-          <FormField id={notesId} label="Notes" hint="e.g. Aircon, private CR, 2nd floor">
-            {(fieldProps) => (<textarea {...fieldProps} className="form-textarea" value={form.notes} onChange={(e) => updateFormField('notes', e.target.value)} maxLength={500} disabled={saving}/>)}
-          </FormField>
 
           <div className="button-row button-row--end" style={{ marginBlockStart: 'var(--space-4)' }}>
             <button type="button" className="btn btn-secondary" onClick={() => setModalMode(null)} disabled={saving}>
@@ -550,19 +520,14 @@ export function RoomsPage() {
         </form>
       </ModalDialog>
 
-      {/* Room Detail Modal */}
-      <ModalDialog open={Boolean(detailRoom)} onClose={closeDetailModal} title={detailRoom ? `Room ${detailRoom.roomNumber}` : 'Room details'} footer={detailRoom && (<>
-              {isLandlord && (<button type="button" className="btn btn-secondary" onClick={() => {
-                    const target = detailRoom;
-                    closeDetailModal();
-                    openEditModal(target);
-                }}>
-                  Edit room
-                </button>)}
-              <button type="button" className="btn btn-primary" onClick={closeDetailModal}>
-                Close
-              </button>
-            </>)}>
+      <ModalDialog open={Boolean(detailRoom)} onClose={closeDetailModal} title={detailRoom ? `Room ${detailRoom.roomNumber}` : 'Room details'} footer={detailRoom && isLandlord ? (<button type="button" className="btn btn-secondary" onClick={() => {
+                const target = detailRoom;
+                closeDetailModal();
+                openEditModal(target);
+            }}>
+              <Pencil size={15} aria-hidden="true"/>
+              <span>Edit room</span>
+            </button>) : undefined}>
         {detailRoom && (<>
             <div className="audit-meta-grid">
               <div className="audit-meta-item">
@@ -587,13 +552,6 @@ export function RoomsPage() {
               </div>
             </div>
 
-            {detailRoom.notes && (<div style={{ marginBlockEnd: 'var(--space-3)' }}>
-                <div className="audit-meta-label" style={{ marginBlockEnd: '4px' }}>
-                  Notes
-                </div>
-                <p className="prose">{detailRoom.notes}</p>
-              </div>)}
-
             <div>
               <h2 style={{ fontSize: 'var(--text-md)', marginBlockEnd: 'var(--space-2)' }}>
                 Active occupants
@@ -616,7 +574,6 @@ export function RoomsPage() {
           </>)}
       </ModalDialog>
 
-      {/* Toggle Available / Unavailable ConfirmDialog */}
       <ConfirmDialog open={Boolean(statusTarget)} onClose={() => setStatusTarget(null)} onConfirm={handleConfirmToggleStatus} title={statusTarget?.nextStatus === 'UNAVAILABLE'
             ? `Mark room ${statusTarget.room.roomNumber} unavailable`
             : `Mark room ${statusTarget?.room.roomNumber ?? ''} available`} message={statusTarget?.nextStatus === 'UNAVAILABLE'

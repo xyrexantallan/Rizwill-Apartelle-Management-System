@@ -21,7 +21,7 @@ import com.rizwill.rizwill_apartelle.Dto.UpdateRoomRequest;
 import com.rizwill.rizwill_apartelle.Dto.UpdateRoomStatusRequest;
 import com.rizwill.rizwill_apartelle.Entity.Tenant;
 import com.rizwill.rizwill_apartelle.Repository.TenantRepository;
-import com.rizwill.rizwill_apartelle.Entity.TenantStatus;
+import com.rizwill.rizwill_apartelle.Enum.TenantStatus;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -30,8 +30,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.rizwill.rizwill_apartelle.Entity.Room;
 import com.rizwill.rizwill_apartelle.Repository.RoomRepository;
-import com.rizwill.rizwill_apartelle.Entity.RoomStatus;
-import com.rizwill.rizwill_apartelle.Entity.RoomType;
+import com.rizwill.rizwill_apartelle.Enum.RoomStatus;
+import com.rizwill.rizwill_apartelle.Enum.RoomType;
 
 @Service
 public class RoomService {
@@ -51,11 +51,6 @@ public class RoomService {
 		this.tenantRepository = tenantRepository;
 	}
 
-	/**
-	 * Normalizes a room number for uniqueness comparison:
-	 * trims, collapses consecutive whitespace into a single space, uppercases,
-	 * and strips an optional leading "ROOM " or "RM. " / "RM " prefix.
-	 */
 	public static String normalizeRoomNumber(String raw) {
 		String collapsed = NameNormalizer.normalizeWhitespace(raw).toUpperCase(Locale.ROOT);
 		if (collapsed.isEmpty()) {
@@ -75,7 +70,7 @@ public class RoomService {
 			List<Predicate> predicates = new ArrayList<>();
 			SpecUtils.addEqualIfPresent(predicates, cb, root.get("status"), status);
 			SpecUtils.addEqualIfPresent(predicates, cb, root.get("type"), type);
-			SpecUtils.addLikeAny(predicates, cb, search, root.get("roomNumber"), root.get("notes"));
+			SpecUtils.addLikeAny(predicates, cb, search, root.get("roomNumber"));
 			return SpecUtils.toPredicate(cb, predicates);
 		};
 
@@ -111,7 +106,9 @@ public class RoomService {
 		validateRoomNumber(displayRoomNumber, normalized);
 		validateCapacityAndRate(request.capacity(), request.monthlyRate());
 
-		if (roomRepository.existsByNormalizedRoomNumber(normalized)) {
+		boolean duplicate = roomRepository.findAll().stream()
+				.anyMatch(existing -> normalizeRoomNumber(existing.getRoomNumber()).equals(normalized));
+		if (duplicate) {
 			throw BusinessRuleException.conflict(
 					"DUPLICATE_ROOM_NUMBER",
 					"Room \"" + displayRoomNumber + "\" already exists."
@@ -120,12 +117,10 @@ public class RoomService {
 
 		Room room = new Room();
 		room.setRoomNumber(displayRoomNumber);
-		room.setNormalizedRoomNumber(normalized);
 		room.setType(request.type());
 		room.setCapacity(request.capacity());
 		room.setMonthlyRate(MoneyUtils.scale(request.monthlyRate()));
 		room.setStatus(RoomStatus.AVAILABLE);
-		room.setNotes(trimToNull(request.notes()));
 
 		Room saved = roomRepository.save(room);
 		return RoomDto.from(saved, 0L, List.of());
@@ -140,7 +135,10 @@ public class RoomService {
 		validateRoomNumber(displayRoomNumber, normalized);
 		validateCapacityAndRate(request.capacity(), request.monthlyRate());
 
-		if (roomRepository.existsByNormalizedRoomNumberAndIdNot(normalized, room.getId())) {
+		boolean duplicate = roomRepository.findAll().stream()
+				.anyMatch(existing -> !existing.getId().equals(room.getId())
+						&& normalizeRoomNumber(existing.getRoomNumber()).equals(normalized));
+		if (duplicate) {
 			throw BusinessRuleException.conflict(
 					"DUPLICATE_ROOM_NUMBER",
 					"Another room already uses number \"" + displayRoomNumber + "\"."
@@ -161,13 +159,10 @@ public class RoomService {
 		}
 
 		room.setRoomNumber(displayRoomNumber);
-		room.setNormalizedRoomNumber(normalized);
 		room.setType(request.type());
 		room.setCapacity(request.capacity());
 		room.setMonthlyRate(MoneyUtils.scale(request.monthlyRate()));
-		room.setNotes(trimToNull(request.notes()));
 
-		// Automatically recalculate AVAILABLE <-> OCCUPIED if room is not UNAVAILABLE
 		recalculateOccupancyStatus(room, activeCount);
 
 		Room saved = roomRepository.save(room);
@@ -217,10 +212,6 @@ public class RoomService {
 		return RoomDto.from(saved, activeCount, occupants);
 	}
 
-	/**
-	 * Recalculates AVAILABLE <-> OCCUPIED based on active tenant count vs room capacity.
-	 * Preserves UNAVAILABLE status when the room has zero active tenants.
-	 */
 	public static void recalculateOccupancyStatus(Room room, long activeTenantCount) {
 		if (room.getStatus() == RoomStatus.UNAVAILABLE && activeTenantCount == 0) {
 			return;
@@ -288,9 +279,5 @@ public class RoomService {
 			}
 		}
 		return counts;
-	}
-
-	private static String trimToNull(String value) {
-		return NameNormalizer.trimToNull(value);
 	}
 }

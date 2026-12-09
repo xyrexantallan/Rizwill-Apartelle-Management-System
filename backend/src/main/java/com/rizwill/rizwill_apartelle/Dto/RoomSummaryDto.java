@@ -3,8 +3,8 @@ package com.rizwill.rizwill_apartelle.Dto;
 import java.math.BigDecimal;
 
 import com.rizwill.rizwill_apartelle.Entity.Room;
-import com.rizwill.rizwill_apartelle.Entity.RoomStatus;
-import com.rizwill.rizwill_apartelle.Entity.RoomType;
+import com.rizwill.rizwill_apartelle.Enum.RoomStatus;
+import com.rizwill.rizwill_apartelle.Enum.RoomType;
 
 public record RoomSummaryDto(
 		Long id,
