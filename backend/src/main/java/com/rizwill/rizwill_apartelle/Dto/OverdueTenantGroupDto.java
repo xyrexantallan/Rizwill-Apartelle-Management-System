@@ -3,7 +3,7 @@ package com.rizwill.rizwill_apartelle.Dto;
 import java.math.BigDecimal;
 import java.util.List;
 
-import com.rizwill.rizwill_apartelle.Entity.RoomStatus;
+import com.rizwill.rizwill_apartelle.Enum.RoomStatus;
 
 public record OverdueTenantGroupDto(
 		Long tenantId,
