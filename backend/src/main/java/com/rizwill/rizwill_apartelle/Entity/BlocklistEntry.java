@@ -1,8 +1,9 @@
 package com.rizwill.rizwill_apartelle.Entity;
 
+import com.rizwill.rizwill_apartelle.Enum.BlocklistReasonCategory;
+import com.rizwill.rizwill_apartelle.Enum.BlocklistStatus;
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -16,16 +17,15 @@ import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
-import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
-import jakarta.persistence.Version;
+import jakarta.persistence.Transient;
 
 @Entity
 @Table(
 		name = "blocklist_entries",
 		indexes = {
 				@Index(name = "idx_blocklist_status", columnList = "status"),
-				@Index(name = "idx_blocklist_normalized_name", columnList = "normalized_name"),
+				@Index(name = "idx_blocklist_full_name", columnList = "full_name"),
 				@Index(name = "idx_blocklist_contact", columnList = "contact_number"),
 				@Index(name = "idx_blocklist_category", columnList = "reason_category"),
 				@Index(name = "idx_blocklist_expires_at", columnList = "expires_at")
@@ -40,9 +40,6 @@ public class BlocklistEntry {
 	@Column(name = "full_name", nullable = false, length = 150)
 	private String fullName;
 
-	@Column(name = "normalized_name", nullable = false, length = 150)
-	private String normalizedName;
-
 	@Column(name = "contact_number", length = 20)
 	private String contactNumber;
 
@@ -52,9 +49,6 @@ public class BlocklistEntry {
 
 	@Column(nullable = false, length = 1000)
 	private String reason;
-
-	@Column(name = "is_permanent", nullable = false)
-	private boolean permanent;
 
 	@Column(name = "expires_at")
 	private LocalDate expiresAt;
@@ -67,43 +61,20 @@ public class BlocklistEntry {
 	@JoinColumn(name = "created_by_id", nullable = false)
 	private User createdBy;
 
-	@ManyToOne(fetch = FetchType.LAZY)
-	@JoinColumn(name = "lifted_by_id")
-	private User liftedBy;
-
-	@Column(name = "lifted_at")
-	private LocalDateTime liftedAt;
-
 	@Column(name = "lift_reason", length = 500)
 	private String liftReason;
 
-	@Version
-	@Column(nullable = false)
-	private Long version = 0L;
-
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
-
-	@Column(name = "updated_at", nullable = false)
-	private Instant updatedAt;
 
 	public BlocklistEntry() {
 	}
 
 	@PrePersist
 	void onCreate() {
-		Instant now = Instant.now();
 		if (this.createdAt == null) {
-			this.createdAt = now;
+			this.createdAt = Instant.now();
 		}
-		if (this.updatedAt == null) {
-			this.updatedAt = now;
-		}
-	}
-
-	@PreUpdate
-	void onUpdate() {
-		this.updatedAt = Instant.now();
 	}
 
 	public Long getId() {
@@ -116,14 +87,6 @@ public class BlocklistEntry {
 
 	public void setFullName(String fullName) {
 		this.fullName = fullName;
-	}
-
-	public String getNormalizedName() {
-		return normalizedName;
-	}
-
-	public void setNormalizedName(String normalizedName) {
-		this.normalizedName = normalizedName;
 	}
 
 	public String getContactNumber() {
@@ -150,12 +113,9 @@ public class BlocklistEntry {
 		this.reason = reason;
 	}
 
+	@Transient
 	public boolean isPermanent() {
-		return permanent;
-	}
-
-	public void setPermanent(boolean permanent) {
-		this.permanent = permanent;
+		return expiresAt == null;
 	}
 
 	public LocalDate getExpiresAt() {
@@ -182,22 +142,6 @@ public class BlocklistEntry {
 		this.createdBy = createdBy;
 	}
 
-	public User getLiftedBy() {
-		return liftedBy;
-	}
-
-	public void setLiftedBy(User liftedBy) {
-		this.liftedBy = liftedBy;
-	}
-
-	public LocalDateTime getLiftedAt() {
-		return liftedAt;
-	}
-
-	public void setLiftedAt(LocalDateTime liftedAt) {
-		this.liftedAt = liftedAt;
-	}
-
 	public String getLiftReason() {
 		return liftReason;
 	}
@@ -206,15 +150,7 @@ public class BlocklistEntry {
 		this.liftReason = liftReason;
 	}
 
-	public Long getVersion() {
-		return version;
-	}
-
 	public Instant getCreatedAt() {
 		return createdAt;
-	}
-
-	public Instant getUpdatedAt() {
-		return updatedAt;
 	}
 }
