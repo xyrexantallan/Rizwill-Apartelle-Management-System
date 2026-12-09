@@ -7,24 +7,19 @@ import java.time.LocalDate;
 import java.util.Optional;
 
 import com.rizwill.rizwill_apartelle.RizwillApartelleApplication;
-import com.rizwill.rizwill_apartelle.Entity.AuditAction;
-import com.rizwill.rizwill_apartelle.Entity.AuditEntityType;
-import com.rizwill.rizwill_apartelle.Service.AuditService;
 import com.rizwill.rizwill_apartelle.Common.BusinessRuleException;
 import com.rizwill.rizwill_apartelle.Dto.CompleteRepairRequest;
 import com.rizwill.rizwill_apartelle.Dto.CreateRepairRequest;
 import com.rizwill.rizwill_apartelle.Dto.DispatchRepairRequest;
 import com.rizwill.rizwill_apartelle.Dto.RejectRepairRequest;
 import com.rizwill.rizwill_apartelle.Dto.RepairDto;
-import com.rizwill.rizwill_apartelle.Dto.RepairHistoryEntry;
-import com.rizwill.rizwill_apartelle.Dto.ResubmitRepairRequest;
 import com.rizwill.rizwill_apartelle.Dto.UpdateRepairRequest;
 import com.rizwill.rizwill_apartelle.Entity.Room;
 import com.rizwill.rizwill_apartelle.Repository.RoomRepository;
-import com.rizwill.rizwill_apartelle.Entity.RoomStatus;
-import com.rizwill.rizwill_apartelle.Entity.RoomType;
-import com.rizwill.rizwill_apartelle.Service.AppSettingService;
-import com.rizwill.rizwill_apartelle.Entity.Role;
+import com.rizwill.rizwill_apartelle.Enum.RoomStatus;
+import com.rizwill.rizwill_apartelle.Enum.RoomType;
+import com.rizwill.rizwill_apartelle.Security.AppProperties;
+import com.rizwill.rizwill_apartelle.Enum.Role;
 import com.rizwill.rizwill_apartelle.Entity.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -33,26 +28,23 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.util.ReflectionTestUtils;
-import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
-import com.rizwill.rizwill_apartelle.Entity.RepairCategory;
-import com.rizwill.rizwill_apartelle.Entity.RepairPriority;
+import com.rizwill.rizwill_apartelle.Enum.RepairCategory;
+import com.rizwill.rizwill_apartelle.Enum.RepairPriority;
 import com.rizwill.rizwill_apartelle.Entity.RepairRequest;
 import com.rizwill.rizwill_apartelle.Repository.RepairRequestRepository;
 import com.rizwill.rizwill_apartelle.Service.RepairService;
-import com.rizwill.rizwill_apartelle.Entity.RepairStatus;
+import com.rizwill.rizwill_apartelle.Enum.RepairStatus;
 
 @ExtendWith(MockitoExtension.class)
 class RepairServiceUnitTest {
 
-	private static final Instant FIXED_INSTANT = Instant.parse("2026-04-15T02:00:00Z"); // 2026-04-15 10:00 Asia/Manila
+	private static final Instant FIXED_INSTANT = Instant.parse("2026-04-15T02:00:00Z");
 	private static final LocalDate FIXED_TODAY = LocalDate.of(2026, 4, 15);
 
 	@Mock
@@ -61,12 +53,7 @@ class RepairServiceUnitTest {
 	@Mock
 	private RoomRepository roomRepository;
 
-	@Mock
-	private AppSettingService appSettingService;
-
-	@Mock
-	private AuditService auditService;
-
+	private AppProperties appProperties;
 	private RepairService repairService;
 	private User landlord;
 	private User caretaker;
@@ -74,14 +61,14 @@ class RepairServiceUnitTest {
 
 	@BeforeEach
 	void setUp() {
-		ObjectMapper objectMapper = JsonMapper.builder().build();
+		appProperties = new AppProperties();
+		appProperties.getRepair().setAutoApproveLimit(new BigDecimal("500.00"));
+		appProperties.getRepair().setCaretakerOverrunPercent(new BigDecimal("20.00"));
 		Clock fixedClock = Clock.fixed(FIXED_INSTANT, RizwillApartelleApplication.MANILA_ZONE);
 		repairService = new RepairService(
 				repairRepository,
 				roomRepository,
-				appSettingService,
-				auditService,
-				objectMapper,
+				appProperties,
 				fixedClock
 		);
 
@@ -100,7 +87,6 @@ class RepairServiceUnitTest {
 		vacantRoom = new Room();
 		ReflectionTestUtils.setField(vacantRoom, "id", 10L);
 		vacantRoom.setRoomNumber("101");
-		vacantRoom.setNormalizedRoomNumber("101");
 		vacantRoom.setType(RoomType.SINGLE);
 		vacantRoom.setCapacity(1);
 		vacantRoom.setMonthlyRate(new BigDecimal("4500.00"));
@@ -112,35 +98,26 @@ class RepairServiceUnitTest {
 		when(roomRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(vacantRoom));
 		when(repairRepository.existsByRoomIdAndCategoryAndStatusIn(eq(10L), any(), eq(RepairStatus.OPEN_STATUSES)))
 				.thenReturn(false);
-		when(appSettingService.getRepairAutoApproveLimit()).thenReturn(new BigDecimal("500.00"));
 		when(repairRepository.save(any(RepairRequest.class))).thenAnswer(inv -> {
 			RepairRequest r = inv.getArgument(0);
 			ReflectionTestUtils.setField(r, "id", 100L);
 			return r;
 		});
 
-		// Exactly 500.00 -> auto-approved
 		RepairDto atLimit = repairService.createRepair(
 				new CreateRepairRequest(10L, RepairCategory.PLUMBING, "Leaking faucet washer", RepairPriority.MEDIUM,
 						new BigDecimal("500.00"), null),
 				caretaker
 		);
 		assertThat(atLimit.status()).isEqualTo(RepairStatus.APPROVED);
-		assertThat(atLimit.autoApproved()).isTrue();
-		assertThat(atLimit.approvedAt()).isNotNull();
 		assertThat(atLimit.reportedDate()).isEqualTo(FIXED_TODAY);
-		assertThat(atLimit.history()).extracting(RepairHistoryEntry::event).containsExactly("CREATED", "AUTO_APPROVED");
 
-		// 500.01 -> pending approval
 		RepairDto aboveLimit = repairService.createRepair(
 				new CreateRepairRequest(10L, RepairCategory.ELECTRICAL, "Replace breaker panel", RepairPriority.URGENT,
 						new BigDecimal("500.01"), FIXED_TODAY.minusDays(1)),
 				caretaker
 		);
 		assertThat(aboveLimit.status()).isEqualTo(RepairStatus.PENDING_APPROVAL);
-		assertThat(aboveLimit.autoApproved()).isFalse();
-		assertThat(aboveLimit.approvedAt()).isNull();
-		assertThat(aboveLimit.history()).extracting(RepairHistoryEntry::event).containsExactly("CREATED");
 	}
 
 	@Test
@@ -150,7 +127,6 @@ class RepairServiceUnitTest {
 		when(roomRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(vacantRoom));
 		when(repairRepository.existsByRoomIdAndCategoryAndStatusInAndIdNot(
 				10L, RepairCategory.PLUMBING, RepairStatus.OPEN_STATUSES, 50L)).thenReturn(false);
-		when(appSettingService.getRepairAutoApproveLimit()).thenReturn(new BigDecimal("500.00"));
 		when(repairRepository.save(any(RepairRequest.class))).thenAnswer(inv -> inv.getArgument(0));
 
 		RepairDto updated = repairService.updateRepair(
@@ -160,9 +136,6 @@ class RepairServiceUnitTest {
 				caretaker
 		);
 		assertThat(updated.status()).isEqualTo(RepairStatus.APPROVED);
-		assertThat(updated.autoApproved()).isTrue();
-		assertThat(updated.approvedAt()).isNotNull();
-		assertThat(updated.history()).extracting(RepairHistoryEntry::event).contains("EDITED", "AUTO_APPROVED");
 	}
 
 	@Test
@@ -171,10 +144,9 @@ class RepairServiceUnitTest {
 		when(repairRepository.findByIdForUpdate(60L)).thenReturn(Optional.of(inProgress));
 		when(repairRepository.save(any(RepairRequest.class))).thenAnswer(inv -> inv.getArgument(0));
 
-		// Caretaker at 1200.01 (> 20% over 1000.00) -> DENIED 403
 		assertThatThrownBy(() -> repairService.completeRepair(
 				60L,
-				new CompleteRepairRequest(new BigDecimal("1200.01"), FIXED_TODAY),
+				new CompleteRepairRequest(new BigDecimal("1200.01"), FIXED_TODAY, null),
 				caretaker
 		))
 				.isInstanceOf(BusinessRuleException.class)
@@ -185,23 +157,22 @@ class RepairServiceUnitTest {
 							"Actual cost exceeds the estimate by more than 20%. Only the Landlord can complete this repair.");
 				});
 
-		// Caretaker at exact 1200.00 (== 20% over 1000.00) -> ALLOWED
 		RepairDto doneByCaretaker = repairService.completeRepair(
 				60L,
-				new CompleteRepairRequest(new BigDecimal("1200.00"), FIXED_TODAY),
+				new CompleteRepairRequest(new BigDecimal("1200.00"), FIXED_TODAY, "Replaced extra elbow fitting"),
 				caretaker
 		);
 		assertThat(doneByCaretaker.status()).isEqualTo(RepairStatus.DONE);
 		assertThat(doneByCaretaker.costVariance()).isEqualByComparingTo("200.00");
 		assertThat(doneByCaretaker.costVariancePercent()).isEqualByComparingTo("20.00");
+		assertThat(doneByCaretaker.remarks()).isEqualTo("Replaced extra elbow fitting");
 
-		// Landlord at 1500.00 (+50% over 1000.00) -> ALLOWED
 		RepairRequest anotherInProgress = buildRepair(61L, RepairStatus.IN_PROGRESS, new BigDecimal("1000.00"), FIXED_TODAY.minusDays(1));
 		when(repairRepository.findByIdForUpdate(61L)).thenReturn(Optional.of(anotherInProgress));
 
 		RepairDto doneByLandlord = repairService.completeRepair(
 				61L,
-				new CompleteRepairRequest(new BigDecimal("1500.00"), FIXED_TODAY),
+				new CompleteRepairRequest(new BigDecimal("1500.00"), FIXED_TODAY, null),
 				landlord
 		);
 		assertThat(doneByLandlord.status()).isEqualTo(RepairStatus.DONE);
@@ -216,7 +187,7 @@ class RepairServiceUnitTest {
 
 		assertThatThrownBy(() -> repairService.completeRepair(
 				70L,
-				new CompleteRepairRequest(new BigDecimal("400.00"), LocalDate.of(2026, 4, 9)),
+				new CompleteRepairRequest(new BigDecimal("400.00"), LocalDate.of(2026, 4, 9), null),
 				landlord
 		))
 				.isInstanceOf(BusinessRuleException.class)
@@ -224,7 +195,7 @@ class RepairServiceUnitTest {
 
 		assertThatThrownBy(() -> repairService.completeRepair(
 				70L,
-				new CompleteRepairRequest(new BigDecimal("400.00"), FIXED_TODAY.plusDays(1)),
+				new CompleteRepairRequest(new BigDecimal("400.00"), FIXED_TODAY.plusDays(1), null),
 				landlord
 		))
 				.isInstanceOf(BusinessRuleException.class)
@@ -232,33 +203,14 @@ class RepairServiceUnitTest {
 	}
 
 	@Test
-	void rejectAndResubmitPreservesPriorRejectionHistoryAndWritesAudit() {
+	void rejectStoresReasonInRemarks() {
 		RepairRequest pending = buildRepair(80L, RepairStatus.PENDING_APPROVAL, new BigDecimal("1200.00"), FIXED_TODAY);
 		when(repairRepository.findByIdForUpdate(80L)).thenReturn(Optional.of(pending));
-		when(roomRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(vacantRoom));
 		when(repairRepository.save(any(RepairRequest.class))).thenAnswer(inv -> inv.getArgument(0));
-		when(repairRepository.existsByRoomIdAndCategoryAndStatusInAndIdNot(
-				10L, RepairCategory.PLUMBING, RepairStatus.OPEN_STATUSES, 80L)).thenReturn(false);
 
 		RepairDto rejected = repairService.rejectRepair(80L, new RejectRepairRequest("Get a second quotation first"), landlord);
 		assertThat(rejected.status()).isEqualTo(RepairStatus.REJECTED);
-		assertThat(rejected.rejectionReason()).isEqualTo("Get a second quotation first");
-		verify(auditService).record(
-				eq(landlord), eq(AuditAction.REPAIR_REJECT), eq(AuditEntityType.REPAIR), eq(80L), any(), any(), any());
-
-		RepairDto resubmitted = repairService.resubmitRepair(
-				80L,
-				new ResubmitRepairRequest(null, null, "Attached second quote from Mang Tony", RepairPriority.HIGH,
-						new BigDecimal("750.00"), null),
-				caretaker
-		);
-		assertThat(resubmitted.status()).isEqualTo(RepairStatus.PENDING_APPROVAL);
-		assertThat(resubmitted.resubmissionCount()).isEqualTo(1);
-		assertThat(resubmitted.history()).extracting(RepairHistoryEntry::event).contains("REJECTED", "RESUBMITTED");
-		assertThat(resubmitted.history()).anySatisfy(entry -> {
-			assertThat(entry.event()).isEqualTo("REJECTED");
-			assertThat(entry.note()).isEqualTo("Get a second quotation first");
-		});
+		assertThat(rejected.remarks()).isEqualTo("Get a second quotation first");
 	}
 
 	@Test
@@ -305,8 +257,6 @@ class RepairServiceUnitTest {
 		r.setStatus(status);
 		r.setReportedDate(reportedDate);
 		r.setReportedBy(caretaker);
-		r.setCreatedAt(FIXED_INSTANT);
-		r.setUpdatedAt(FIXED_INSTANT);
 		return r;
 	}
 }

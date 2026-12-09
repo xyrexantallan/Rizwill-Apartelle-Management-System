@@ -3,8 +3,8 @@ package com.rizwill.rizwill_apartelle.Dto;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
-import com.rizwill.rizwill_apartelle.Entity.RepairCategory;
-import com.rizwill.rizwill_apartelle.Entity.RepairPriority;
+import com.rizwill.rizwill_apartelle.Enum.RepairCategory;
+import com.rizwill.rizwill_apartelle.Enum.RepairPriority;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;

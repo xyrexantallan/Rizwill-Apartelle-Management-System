@@ -4,16 +4,18 @@ import java.time.LocalDate;
 import java.util.List;
 
 import com.rizwill.rizwill_apartelle.Common.PageResponse;
-import com.rizwill.rizwill_apartelle.Dto.CancelRepairRequest;
 import com.rizwill.rizwill_apartelle.Dto.CompleteRepairRequest;
 import com.rizwill.rizwill_apartelle.Dto.CreateRepairRequest;
 import com.rizwill.rizwill_apartelle.Dto.DispatchRepairRequest;
 import com.rizwill.rizwill_apartelle.Dto.RejectRepairRequest;
 import com.rizwill.rizwill_apartelle.Dto.RepairDto;
 import com.rizwill.rizwill_apartelle.Dto.RepairSummaryDto;
-import com.rizwill.rizwill_apartelle.Dto.ResubmitRepairRequest;
 import com.rizwill.rizwill_apartelle.Dto.UpdateRepairRequest;
+import com.rizwill.rizwill_apartelle.Enum.RepairCategory;
+import com.rizwill.rizwill_apartelle.Enum.RepairPriority;
+import com.rizwill.rizwill_apartelle.Enum.RepairStatus;
 import com.rizwill.rizwill_apartelle.Security.SecurityUtils;
+import com.rizwill.rizwill_apartelle.Service.RepairService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -31,10 +33,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import com.rizwill.rizwill_apartelle.Entity.RepairCategory;
-import com.rizwill.rizwill_apartelle.Entity.RepairPriority;
-import com.rizwill.rizwill_apartelle.Service.RepairService;
-import com.rizwill.rizwill_apartelle.Entity.RepairStatus;
 
 @RestController
 @RequestMapping("/api/repairs")
@@ -65,7 +63,6 @@ public class RepairController {
 				safeSize,
 				Sort.by(
 						Sort.Order.desc("reportedDate"),
-						Sort.Order.desc("createdAt"),
 						Sort.Order.desc("id")
 				)
 		);
@@ -101,14 +98,6 @@ public class RepairController {
 		return repairService.updateRepair(id, request, SecurityUtils.currentUser());
 	}
 
-	@PostMapping("/{id}/resubmit")
-	public RepairDto resubmitRepair(
-			@PathVariable Long id,
-			@Valid @RequestBody(required = false) ResubmitRepairRequest request
-	) {
-		return repairService.resubmitRepair(id, request, SecurityUtils.currentUser());
-	}
-
 	@PostMapping("/{id}/approve")
 	@PreAuthorize("hasRole('LANDLORD')")
 	public RepairDto approveRepair(@PathVariable Long id) {
@@ -122,15 +111,6 @@ public class RepairController {
 			@Valid @RequestBody(required = false) RejectRepairRequest request
 	) {
 		return repairService.rejectRepair(id, request, SecurityUtils.currentUser());
-	}
-
-	@PostMapping("/{id}/cancel")
-	@PreAuthorize("hasRole('LANDLORD')")
-	public RepairDto cancelRepair(
-			@PathVariable Long id,
-			@Valid @RequestBody(required = false) CancelRepairRequest request
-	) {
-		return repairService.cancelRepair(id, request, SecurityUtils.currentUser());
 	}
 
 	@DeleteMapping("/{id}")
