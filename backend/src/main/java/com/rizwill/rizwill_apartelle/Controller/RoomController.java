@@ -24,8 +24,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import com.rizwill.rizwill_apartelle.Service.RoomService;
-import com.rizwill.rizwill_apartelle.Entity.RoomStatus;
-import com.rizwill.rizwill_apartelle.Entity.RoomType;
+import com.rizwill.rizwill_apartelle.Enum.RoomStatus;
+import com.rizwill.rizwill_apartelle.Enum.RoomType;
 
 @RestController
 @RequestMapping("/api/rooms")

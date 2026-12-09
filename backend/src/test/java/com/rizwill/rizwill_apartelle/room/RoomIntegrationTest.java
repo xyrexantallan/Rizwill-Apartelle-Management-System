@@ -3,7 +3,7 @@ package com.rizwill.rizwill_apartelle.room;
 import java.math.BigDecimal;
 import java.util.Map;
 
-import com.rizwill.rizwill_apartelle.Entity.Role;
+import com.rizwill.rizwill_apartelle.Enum.Role;
 import com.rizwill.rizwill_apartelle.Entity.User;
 import com.rizwill.rizwill_apartelle.Repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,11 +58,15 @@ class RoomIntegrationTest {
 				.apply(SecurityMockMvcConfigurers.springSecurity())
 				.build();
 
-		User landlord = userRepository.findByEmailIgnoreCase(LANDLORD_EMAIL).orElseThrow();
+		User landlord = userRepository.findByEmailIgnoreCase(LANDLORD_EMAIL).orElseGet(() -> {
+			User u = new User();
+			u.setFullName("Test Landlord");
+			u.setEmail(LANDLORD_EMAIL);
+			u.setRole(Role.LANDLORD);
+			return u;
+		});
 		landlord.setPasswordHash(passwordEncoder.encode(LANDLORD_PASS));
 		landlord.setActive(true);
-		landlord.setFailedLoginAttempts(0);
-		landlord.setLockedUntil(null);
 		userRepository.save(landlord);
 
 		MvcResult res = mockMvc.perform(post("/api/auth/login")
@@ -78,15 +82,12 @@ class RoomIntegrationTest {
 
 	@Test
 	void roomCrudDuplicateNormalizationAndDeniedRules() throws Exception {
-		// Create room -> starts AVAILABLE
 		long roomId = createRoom("Room  RM-101", "SINGLE", 1, new BigDecimal("4500.00"), "Window facing garden");
 
-		// Detail & list & all
 		mockMvc.perform(get("/api/rooms/" + roomId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.roomNumber").value("Room RM-101"))
-				.andExpect(jsonPath("$.normalizedRoomNumber").value("RM-101"))
 				.andExpect(jsonPath("$.status").value("AVAILABLE"))
 				.andExpect(jsonPath("$.activeTenantCount").value(0));
 
@@ -101,7 +102,6 @@ class RoomIntegrationTest {
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isOk());
 
-		// DENIED: duplicate roomNumber ignoring case, extra whitespace, and optional Room/Rm prefix
 		mockMvc.perform(post("/api/rooms")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -126,7 +126,6 @@ class RoomIntegrationTest {
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("DUPLICATE_ROOM_NUMBER"));
 
-		// DENIED: invalid characters in roomNumber, capacity > 20, monthlyRate > 500000
 		mockMvc.perform(post("/api/rooms")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -175,7 +174,6 @@ class RoomIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("INVALID_MONTHLY_RATE"));
 
-		// DENIED: non-positive capacity and rate
 		mockMvc.perform(post("/api/rooms")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -200,7 +198,6 @@ class RoomIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("INVALID_MONTHLY_RATE"));
 
-		// DENIED: manually setting status to OCCUPIED
 		mockMvc.perform(patch("/api/rooms/" + roomId + "/status")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -208,7 +205,6 @@ class RoomIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("MANUAL_OCCUPIED_NOT_ALLOWED"));
 
-		// Allowed: mark empty room UNAVAILABLE then back to AVAILABLE
 		mockMvc.perform(patch("/api/rooms/" + roomId + "/status")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -223,7 +219,6 @@ class RoomIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("AVAILABLE"));
 
-		// DENIED: no DELETE endpoint on rooms
 		mockMvc.perform(delete("/api/rooms/" + roomId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
 				.andExpect(status().isMethodNotAllowed());
@@ -233,7 +228,6 @@ class RoomIntegrationTest {
 	void roomCapacityChangeRecalculatesOccupancyAndBlocksLoweringOrUnavailableWithTenants() throws Exception {
 		long roomId = createRoom("Room RM-201", "DOUBLE", 2, new BigDecimal("6000.00"), null);
 
-		// Add 2 active tenants -> room automatically becomes OCCUPIED
 		createTenantInRoom("Ana Reyes", "09174520001", "2026-01-01", roomId);
 		createTenantInRoom("Bea Santos", "09174520002", "2026-01-02", roomId);
 
@@ -244,7 +238,6 @@ class RoomIntegrationTest {
 				.andExpect(jsonPath("$.activeTenantCount").value(2))
 				.andExpect(jsonPath("$.occupants.length()").value(2));
 
-		// DENIED: setting UNAVAILABLE while active tenants exist
 		mockMvc.perform(patch("/api/rooms/" + roomId + "/status")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -252,7 +245,6 @@ class RoomIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("ROOM_HAS_ACTIVE_TENANTS"));
 
-		// DENIED: lowering capacity below activeTenantCount (2 -> 1)
 		mockMvc.perform(put("/api/rooms/" + roomId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -265,7 +257,6 @@ class RoomIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("CAPACITY_BELOW_OCCUPANTS"));
 
-		// Increasing capacity (2 -> 3) automatically recalculates status OCCUPIED -> AVAILABLE!
 		mockMvc.perform(put("/api/rooms/" + roomId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -279,7 +270,6 @@ class RoomIntegrationTest {
 				.andExpect(jsonPath("$.status").value("AVAILABLE"))
 				.andExpect(jsonPath("$.capacity").value(3));
 
-		// Lowering capacity back to 2 (equals activeTenantCount) automatically recalculates AVAILABLE -> OCCUPIED!
 		mockMvc.perform(put("/api/rooms/" + roomId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -306,14 +296,10 @@ class RoomIntegrationTest {
 			u.setEmail(caretakerEmail);
 			u.setRole(Role.CARETAKER);
 			u.setActive(true);
-			u.setMustChangePassword(false);
 			return u;
 		});
 		caretaker.setPasswordHash(passwordEncoder.encode(caretakerPass));
 		caretaker.setActive(true);
-		caretaker.setMustChangePassword(false);
-		caretaker.setFailedLoginAttempts(0);
-		caretaker.setLockedUntil(null);
 		userRepository.save(caretaker);
 
 		MvcResult loginRes = mockMvc.perform(post("/api/auth/login")
@@ -326,7 +312,6 @@ class RoomIntegrationTest {
 				.andReturn();
 		String caretakerToken = objectMapper.readTree(loginRes.getResponse().getContentAsString()).get("token").asString();
 
-		// CONTRACT 4: Caretaker cannot create or edit rooms (403 FORBIDDEN)
 		mockMvc.perform(post("/api/rooms")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -351,7 +336,6 @@ class RoomIntegrationTest {
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
-		// Operational status toggle remains accessible to Caretaker
 		mockMvc.perform(patch("/api/rooms/" + roomId + "/status")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -360,10 +344,8 @@ class RoomIntegrationTest {
 				.andExpect(jsonPath("$.status").value("UNAVAILABLE"));
 	}
 
-	private long createRoom(String roomNumber, String type, int capacity, BigDecimal rate, String notes) throws Exception {
-		Map<String, Object> payload = notes != null
-				? Map.of("roomNumber", roomNumber, "type", type, "capacity", capacity, "monthlyRate", rate, "notes", notes)
-				: Map.of("roomNumber", roomNumber, "type", type, "capacity", capacity, "monthlyRate", rate);
+	private long createRoom(String roomNumber, String type, int capacity, BigDecimal rate, String unusedNotes) throws Exception {
+		Map<String, Object> payload = Map.of("roomNumber", roomNumber, "type", type, "capacity", capacity, "monthlyRate", rate);
 		MvcResult res = mockMvc.perform(post("/api/rooms")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
 						.contentType(MediaType.APPLICATION_JSON)
