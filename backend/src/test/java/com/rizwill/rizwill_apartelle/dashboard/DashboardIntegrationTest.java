@@ -9,28 +9,27 @@ import java.util.Map;
 
 import com.rizwill.rizwill_apartelle.Entity.Bill;
 import com.rizwill.rizwill_apartelle.Repository.BillRepository;
-import com.rizwill.rizwill_apartelle.Entity.BillStatus;
+import com.rizwill.rizwill_apartelle.Enum.BillStatus;
 import com.rizwill.rizwill_apartelle.Entity.BlocklistEntry;
 import com.rizwill.rizwill_apartelle.Repository.BlocklistEntryRepository;
-import com.rizwill.rizwill_apartelle.Entity.BlocklistReasonCategory;
-import com.rizwill.rizwill_apartelle.Entity.BlocklistStatus;
-import com.rizwill.rizwill_apartelle.Common.NameNormalizer;
-import com.rizwill.rizwill_apartelle.Entity.RepairCategory;
-import com.rizwill.rizwill_apartelle.Entity.RepairPriority;
+import com.rizwill.rizwill_apartelle.Enum.BlocklistReasonCategory;
+import com.rizwill.rizwill_apartelle.Enum.BlocklistStatus;
+import com.rizwill.rizwill_apartelle.Enum.RepairCategory;
+import com.rizwill.rizwill_apartelle.Enum.RepairPriority;
 import com.rizwill.rizwill_apartelle.Entity.RepairRequest;
 import com.rizwill.rizwill_apartelle.Repository.RepairRequestRepository;
-import com.rizwill.rizwill_apartelle.Entity.RepairStatus;
+import com.rizwill.rizwill_apartelle.Enum.RepairStatus;
 import com.rizwill.rizwill_apartelle.Entity.Room;
 import com.rizwill.rizwill_apartelle.Repository.RoomRepository;
-import com.rizwill.rizwill_apartelle.Entity.RoomStatus;
-import com.rizwill.rizwill_apartelle.Entity.RoomType;
+import com.rizwill.rizwill_apartelle.Enum.RoomStatus;
+import com.rizwill.rizwill_apartelle.Enum.RoomType;
 import com.rizwill.rizwill_apartelle.Entity.Tenant;
 import com.rizwill.rizwill_apartelle.Repository.TenantRepository;
-import com.rizwill.rizwill_apartelle.Entity.TenantStatus;
+import com.rizwill.rizwill_apartelle.Enum.TenantStatus;
 import com.rizwill.rizwill_apartelle.Entity.User;
+import com.rizwill.rizwill_apartelle.Enum.Role;
 import com.rizwill.rizwill_apartelle.Repository.UserRepository;
-import com.rizwill.rizwill_apartelle.Entity.BlocklistMatchType;
-import com.rizwill.rizwill_apartelle.Entity.VisitorEntryStatus;
+import com.rizwill.rizwill_apartelle.Enum.VisitorEntryStatus;
 import com.rizwill.rizwill_apartelle.Entity.VisitorLog;
 import com.rizwill.rizwill_apartelle.Repository.VisitorLogRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -105,11 +104,15 @@ class DashboardIntegrationTest {
 				.apply(SecurityMockMvcConfigurers.springSecurity())
 				.build();
 
-		this.landlord = userRepository.findByEmailIgnoreCase(LANDLORD_EMAIL).orElseThrow();
+		this.landlord = userRepository.findByEmailIgnoreCase(LANDLORD_EMAIL).orElseGet(() -> {
+			User u = new User();
+			u.setFullName("Test Landlord");
+			u.setEmail(LANDLORD_EMAIL);
+			u.setRole(Role.LANDLORD);
+			return u;
+		});
 		landlord.setPasswordHash(passwordEncoder.encode(LANDLORD_PASS));
 		landlord.setActive(true);
-		landlord.setFailedLoginAttempts(0);
-		landlord.setLockedUntil(null);
 		userRepository.save(landlord);
 
 		MvcResult res = mockMvc.perform(post("/api/auth/login")
@@ -131,7 +134,6 @@ class DashboardIntegrationTest {
 
 		Room room = new Room();
 		room.setRoomNumber("DASH-901");
-		room.setNormalizedRoomNumber("DASH-901");
 		room.setType(RoomType.SINGLE);
 		room.setCapacity(1);
 		room.setMonthlyRate(new BigDecimal("5500.00"));
@@ -140,7 +142,6 @@ class DashboardIntegrationTest {
 
 		Tenant tenant = new Tenant();
 		tenant.setFullName("Dashboard Tester");
-		tenant.setNormalizedName("dashboard tester");
 		tenant.setContactNumber("09179019011");
 		tenant.setMoveInDate(today.minusMonths(2));
 		tenant.setStatus(TenantStatus.ACTIVE);
@@ -159,7 +160,6 @@ class DashboardIntegrationTest {
 		overdueBill.setBalanceAmount(new BigDecimal("6000.00"));
 		overdueBill.setDueDate(today.minusDays(10));
 		overdueBill.setStatus(BillStatus.UNPAID);
-		overdueBill.setCreatedBy(landlord);
 		billRepository.save(overdueBill);
 
 		RepairRequest urgentRepair = new RepairRequest();
@@ -175,41 +175,31 @@ class DashboardIntegrationTest {
 
 		BlocklistEntry blocked = new BlocklistEntry();
 		blocked.setFullName("Dash Blocked Person");
-		blocked.setNormalizedName(NameNormalizer.normalize("Dash Blocked Person"));
 		blocked.setContactNumber("09179019099");
 		blocked.setReasonCategory(BlocklistReasonCategory.THEFT);
 		blocked.setReason("Dashboard test block");
-		blocked.setPermanent(true);
 		blocked.setStatus(BlocklistStatus.ACTIVE);
 		blocked.setCreatedBy(landlord);
 		blocked = blocklistRepository.save(blocked);
 
 		VisitorLog inside = new VisitorLog();
 		inside.setVisitorName("Dash Inside Guest");
-		inside.setNormalizedName("dash inside guest");
 		inside.setContactNumber("09179019022");
 		inside.setPurpose("Delivery");
 		inside.setTenant(tenant);
-		inside.setRoomNumberSnapshot(room.getRoomNumber());
-		inside.setRoomStatusSnapshot(room.getStatus());
 		inside.setTimeIn(today.minusDays(1).atTime(20, 0));
 		inside.setRecordedBy(landlord);
 		inside.setStatus(VisitorEntryStatus.ALLOWED);
-		inside.setMatchType(BlocklistMatchType.NONE);
 		visitorLogRepository.save(inside);
 
 		VisitorLog denied = new VisitorLog();
 		denied.setVisitorName("Dash Blocked Person");
-		denied.setNormalizedName("dash blocked person");
 		denied.setContactNumber("09179019099");
 		denied.setPurpose("Entry attempt");
 		denied.setTenant(tenant);
-		denied.setRoomNumberSnapshot(room.getRoomNumber());
-		denied.setRoomStatusSnapshot(room.getStatus());
 		denied.setTimeIn(now.minusMinutes(5).isBefore(today.atStartOfDay()) ? today.atStartOfDay().plusMinutes(1) : now.minusMinutes(5));
 		denied.setRecordedBy(landlord);
 		denied.setStatus(VisitorEntryStatus.DENIED);
-		denied.setMatchType(BlocklistMatchType.EXACT_PHONE);
 		denied.setMatchedBlocklistEntry(blocked);
 		denied.setDenialReason("Matched blocklist.");
 		visitorLogRepository.save(denied);

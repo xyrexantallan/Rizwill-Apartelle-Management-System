@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronRight, Plus, UserPlus } from 'lucide-react';
-import { apiGet, ApiError } from '../api/client';
-import { AlertBanner, AppShell, KeyTag, LoadingState, PesoAmount, StatusChip, } from '../components';
-import { useAuth } from '../context/useAuth';
-import { formatElapsedMinutes, formatPhTime, formatPhYearMonth } from '../utils/format';
+import { apiGet, ApiError } from '../../../shared/api/client';
+import { AlertBanner, AppShell, KeyTag, LoadingState, PesoAmount, StatusChip, } from '../../../shared/components';
+import { useAuth } from '../../../shared/context/useAuth';
+import { formatElapsedMinutes, formatPhTime, formatPhYearMonth } from '../../../shared/utils/format';
 export function DashboardPage() {
     const { isLandlord } = useAuth();
     const navigate = useNavigate();
@@ -63,7 +63,6 @@ export function DashboardPage() {
             }}/>)}
 
       {loading ? (<LoadingState label="Loading today's ledger"/>) : data ? (<div className="dashboard-grid">
-          {/* LEFT COLUMN: The Building + Monthly Income */}
           <div className="dashboard-column dashboard-column--overview">
             <section className="dashboard-section" aria-labelledby="building-heading">
               <div className="dashboard-section-head">
@@ -147,9 +146,7 @@ export function DashboardPage() {
             </section>
           </div>
 
-          {/* RIGHT COLUMN: Prioritized Action List */}
           <div className="dashboard-column dashboard-column--actions">
-            {/* 1. Overdue bills */}
             <section className="dashboard-section" aria-labelledby="overdue-heading">
               <div className="dashboard-section-head">
                 <span className="dashboard-section-heading-group">
@@ -198,7 +195,6 @@ export function DashboardPage() {
                 </>)}
             </section>
 
-            {/* 2. Repairs waiting for approval */}
             <section className="dashboard-section" aria-labelledby="repairs-heading">
               <div className="dashboard-section-head">
                 <span className="dashboard-section-heading-group">
@@ -254,7 +250,6 @@ export function DashboardPage() {
                 </ul>)}
             </section>
 
-            {/* 3. Visitors still inside */}
             <section className="dashboard-section" aria-labelledby="visitors-inside-heading">
               <div className="dashboard-section-head">
                 <span className="dashboard-section-heading-group">
@@ -293,7 +288,6 @@ export function DashboardPage() {
                 </ul>)}
             </section>
 
-            {/* 4. Denied entries today */}
             <section className="dashboard-section" aria-labelledby="denied-today-heading">
               <div className="dashboard-section-head">
                 <span className="dashboard-section-heading-group">

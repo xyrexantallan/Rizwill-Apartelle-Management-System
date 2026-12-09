@@ -16,10 +16,10 @@ import com.rizwill.rizwill_apartelle.Dto.DashboardDto.DashboardOverdueBillItem;
 import com.rizwill.rizwill_apartelle.Dto.DashboardDto.DashboardPendingRepairItem;
 import com.rizwill.rizwill_apartelle.Dto.DashboardDto.DashboardRoomItem;
 import com.rizwill.rizwill_apartelle.Dto.DashboardDto.DashboardVisitorInsideItem;
-import com.rizwill.rizwill_apartelle.Entity.RepairPriority;
+import com.rizwill.rizwill_apartelle.Enum.RepairPriority;
 import com.rizwill.rizwill_apartelle.Entity.RepairRequest;
 import com.rizwill.rizwill_apartelle.Repository.RepairRequestRepository;
-import com.rizwill.rizwill_apartelle.Entity.RoomStatus;
+import com.rizwill.rizwill_apartelle.Enum.RoomStatus;
 import com.rizwill.rizwill_apartelle.Dto.RoomDto;
 import com.rizwill.rizwill_apartelle.Dto.VisitorListDto;
 import org.springframework.data.domain.PageRequest;
@@ -59,7 +59,6 @@ public class DashboardService {
 		LocalDate todayPh = LocalDate.now(clock);
 		YearMonth currentYm = YearMonth.from(todayPh);
 
-		// 1. Rooms sorted by roomNumber
 		List<RoomDto> allRooms = roomService.listAllRooms();
 		List<DashboardRoomItem> roomItems = allRooms.stream()
 				.map(r -> new DashboardRoomItem(
@@ -78,10 +77,8 @@ public class DashboardService {
 		long availableRoomCount = roomItems.stream().filter(r -> r.status() == RoomStatus.AVAILABLE).count();
 		long unavailableRoomCount = roomItems.stream().filter(r -> r.status() == RoomStatus.UNAVAILABLE).count();
 
-		// 2. Monthly income summary
 		MonthlyIncomeSummary monthlyIncome = billingSummaryService.getMonthlyIncomeSummary(currentYm);
 
-		// 3. Overdue bills (oldest first)
 		List<Bill> overdueBillEntities = billRepository.findOverdueBills(BillService.UNPAID_STATUSES, todayPh);
 		List<DashboardOverdueBillItem> overdueBills = overdueBillEntities.stream()
 				.map(b -> new DashboardOverdueBillItem(
@@ -104,7 +101,6 @@ public class DashboardService {
 						.reduce(BigDecimal.ZERO, BigDecimal::add)
 		);
 
-		// 4. Pending repair approvals (urgent first, then oldest first)
 		List<RepairRequest> pendingEntities = repairRepository.findPendingApprovalsOrdered();
 		List<DashboardPendingRepairItem> pendingApprovals = pendingEntities.stream()
 				.map(r -> new DashboardPendingRepairItem(
@@ -127,14 +123,12 @@ public class DashboardService {
 				.filter(r -> r.priority() == RepairPriority.URGENT)
 				.count();
 
-		// 5. Visitors currently inside (oldest inside first so previous-day flags show at top)
 		List<VisitorListDto> insideDtos = visitorService.listVisitors(
 				null,
 				null,
 				null,
 				null,
 				true,
-				null,
 				null,
 				PageRequest.of(0, 50, Sort.by(Sort.Order.asc("timeIn"), Sort.Order.asc("id")))
 		).content();
@@ -145,15 +139,13 @@ public class DashboardService {
 						v.visitorName(),
 						v.contactNumber(),
 						v.tenantName(),
-						v.roomNumberSnapshot(),
-						v.roomStatusSnapshot(),
+						v.roomNumber(),
 						v.timeIn(),
 						v.elapsedMinutes(),
 						v.flaggedPreviousDay()
 				))
 				.toList();
 
-		// 6. Denied visitors today (newest first)
 		List<VisitorListDto> deniedDtos = visitorService.listVisitors(
 				todayPh,
 				todayPh,
@@ -161,7 +153,6 @@ public class DashboardService {
 				null,
 				null,
 				true,
-				null,
 				PageRequest.of(0, 50, Sort.by(Sort.Order.desc("timeIn"), Sort.Order.desc("id")))
 		).content();
 
@@ -171,8 +162,7 @@ public class DashboardService {
 						v.visitorName(),
 						v.contactNumber(),
 						v.tenantName(),
-						v.roomNumberSnapshot(),
-						v.matchType(),
+						v.roomNumber(),
 						v.matchedBlocklistName(),
 						v.denialReason(),
 						v.timeIn()
