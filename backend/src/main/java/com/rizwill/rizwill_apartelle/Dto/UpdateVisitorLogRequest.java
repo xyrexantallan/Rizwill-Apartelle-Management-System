@@ -2,7 +2,7 @@ package com.rizwill.rizwill_apartelle.Dto;
 
 import java.time.LocalDateTime;
 
-import com.rizwill.rizwill_apartelle.Entity.VisitorEntryStatus;
+import com.rizwill.rizwill_apartelle.Enum.VisitorEntryStatus;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -23,8 +23,6 @@ public record UpdateVisitorLogRequest(
 		Long tenantId,
 
 		Boolean idVerified,
-
-		boolean hostConfirmed,
 
 		LocalDateTime timeOut,
 
