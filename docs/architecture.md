@@ -29,7 +29,6 @@ Spring Boot 4.2.0 API (Port 8080)
 ├── docs/
 │   ├── architecture.md
 │   ├── requirements.md
-│   ├── setup-guide.md
 │   └── team-roles.md
 ├── backend/
 │   ├── pom.xml
