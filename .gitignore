@@ -20,5 +20,6 @@ Thumbs.db
 # Local Scratch & Commit Packages
 .tmp/
 .agents/
+commit-packages/
 trello-commit-packages/
 trello-commit-packages.zip

@@ -55,14 +55,6 @@ public final class NameNormalizer {
 		return VALID_PERSON_NAME_CHARS.matcher(trimmed).matches() && HAS_LETTER.matcher(trimmed).matches();
 	}
 
-	/**
-	 * Normalizes a person's name:
-	 * - handles "Last, First [Middle]" -> "first [middle] last" (unless part after comma is only a suffix)
-	 * - strips accents/diacritics (NFD)
-	 * - strips punctuation and extra spaces
-	 * - lowercases
-	 * - removes common name suffixes (jr, sr, ii, iii, iv, v)
-	 */
 	public static String normalize(String raw) {
 		if (raw == null || raw.isBlank()) {
 			return "";
@@ -105,10 +97,6 @@ public final class NameNormalizer {
 		return norm.split(" ").length;
 	}
 
-	/**
-	 * Checks similarity between two already-normalized names (also tolerates unnormalized inputs):
-	 * true if exact match, Levenshtein distance <= 2, or missing middle name where first+last match.
-	 */
 	public static boolean isSimilar(String normA, String normB) {
 		String a = normalize(normA);
 		String b = normalize(normB);
@@ -158,11 +146,9 @@ public final class NameNormalizer {
 		if (shorter.length < 2 || longer.length <= shorter.length) {
 			return false;
 		}
-		// Standard 2-part "first last" vs 3+ part "first [middle...] last"
 		if (shorter.length == 2) {
 			return shorter[0].equals(longer[0]) && shorter[1].equals(longer[longer.length - 1]);
 		}
-		// Compound surname support, e.g., "juan dela cruz" vs "juan santos dela cruz"
 		if (!shorter[0].equals(longer[0])) {
 			return false;
 		}
