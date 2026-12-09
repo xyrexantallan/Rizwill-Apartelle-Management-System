@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Printer } from 'lucide-react';
-import { apiGet } from '../api/client';
-import { AlertBanner, AppShell, EmptyState, KeyTag, LoadingState, PesoAmount, RubberStamp, StatusChip, } from '../components';
-import { formatPhDate, formatPhDateTime, formatPhPhoneDisplay, } from '../utils/format';
-import { extractApiErrorMessage, formatBillingMonth, formatMeterReadingLine, formatPaymentMethod, formatRoleLabel, hasUtilityBreakdown, safeRoomStatus, } from './billingHelpers';
+import { apiGet } from '../../../shared/api/client';
+import { AlertBanner, AppShell, EmptyState, KeyTag, LoadingState, PesoAmount, RubberStamp, StatusChip, } from '../../../shared/components';
+import { formatPhDate, formatPhPhoneDisplay, } from '../../../shared/utils/format';
+import { extractApiErrorMessage, formatBillingMonth, formatPaymentMethod, formatRoleLabel, safeRoomStatus, } from '../utils/billingHelpers';
 export function ReceiptPage() {
     const { id } = useParams();
     const [receipt, setReceipt] = useState(null);
@@ -76,7 +76,6 @@ export function ReceiptPage() {
                 flexDirection: 'column',
                 gap: 'var(--space-4)',
             }}>
-          {/* Official Receipt Letterhead */}
           <div style={{
                 display: 'flex',
                 flexWrap: 'wrap',
@@ -125,14 +124,9 @@ export function ReceiptPage() {
                     <strong>Void reason: </strong>
                     <span>{receipt.billVoidReason}</span>
                   </div>)}
-                {receipt.billVoidPaymentHandlingNote && (<div>
-                    <strong>Payment handling note: </strong>
-                    <span>{receipt.billVoidPaymentHandlingNote}</span>
-                  </div>)}
               </div>
             </AlertBanner>)}
 
-          {/* Resident & Bill Reference Metadata */}
           <div className="audit-meta-grid" style={{ marginBlockEnd: 0 }}>
             <div className="audit-meta-item">
               <span className="audit-meta-label">Received from</span>
@@ -169,7 +163,6 @@ export function ReceiptPage() {
             </div>
           </div>
 
-          {/* Bill Breakdown & Payment Calculation */}
           <div>
             <h3 style={{ marginBlockEnd: 'var(--space-2)' }}>Payment breakdown</h3>
             <div className="data-table-wrapper">
@@ -192,43 +185,14 @@ export function ReceiptPage() {
                       <PesoAmount amount={receipt.rentAmount}/>
                     </td>
                   </tr>
-                  {hasUtilityBreakdown(receipt) ? (<>
-                      <tr>
-                        <td>
-                          <div>Electricity</div>
-                          {formatMeterReadingLine(receipt.electricityPrevReading, receipt.electricityCurrReading, receipt.electricityRate, receipt.electricityConsumption, 'kWh') && (<div className="text-sm text-muted tabular-nums">
-                              {formatMeterReadingLine(receipt.electricityPrevReading, receipt.electricityCurrReading, receipt.electricityRate, receipt.electricityConsumption, 'kWh')}
-                            </div>)}
-                        </td>
-                        <td className="col-num">
-                          <PesoAmount amount={receipt.electricityAmount ?? 0}/>
-                        </td>
-                      </tr>
-                      <tr>
-                        <td>
-                          <div>Water</div>
-                          {formatMeterReadingLine(receipt.waterPrevReading, receipt.waterCurrReading, receipt.waterRate, receipt.waterConsumption, 'm³') && (<div className="text-sm text-muted tabular-nums">
-                              {formatMeterReadingLine(receipt.waterPrevReading, receipt.waterCurrReading, receipt.waterRate, receipt.waterConsumption, 'm³')}
-                            </div>)}
-                        </td>
-                        <td className="col-num">
-                          <PesoAmount amount={receipt.waterAmount ?? 0}/>
-                        </td>
-                      </tr>
-                    </>) : (<tr>
-                      <td>Utilities</td>
-                      <td className="col-num">
-                        <PesoAmount amount={receipt.utilitiesAmount}/>
-                      </td>
-                    </tr>)}
                   <tr>
-                    <td>
-                      Other charges
-                      {receipt.otherChargesDescription ? (<span className="text-muted text-sm">
-                          {' '}
-                          — {receipt.otherChargesDescription}
-                        </span>) : null}
+                    <td>Utilities</td>
+                    <td className="col-num">
+                      <PesoAmount amount={receipt.utilitiesAmount}/>
                     </td>
+                  </tr>
+                  <tr>
+                    <td>Other charges</td>
                     <td className="col-num">
                       <PesoAmount amount={receipt.otherChargesAmount}/>
                     </td>
@@ -279,7 +243,6 @@ export function ReceiptPage() {
             </div>
           </div>
 
-          {/* Payment Method & Verification Footer */}
           <div className="audit-meta-grid" style={{ marginBlockEnd: 0 }}>
             <div className="audit-meta-item">
               <span className="audit-meta-label">Payment method</span>
@@ -304,24 +267,12 @@ export function ReceiptPage() {
             </div>
 
             <div className="audit-meta-item">
-              <span className="audit-meta-label">Recorded timestamp</span>
+              <span className="audit-meta-label">Payment date</span>
               <span className="audit-meta-value tabular-nums text-sm">
-                {formatPhDateTime(receipt.recordedAt)}
+                {formatPhDate(receipt.paymentDate)}
               </span>
             </div>
           </div>
-
-          {receipt.notes && (<div style={{
-                    padding: 'var(--space-3)',
-                    border: '1px solid var(--color-ruled-line)',
-                    borderRadius: 'var(--radius-sheet)',
-                    fontSize: 'var(--text-sm)',
-                }}>
-              <span className="text-muted" style={{ fontWeight: 600 }}>
-                Notes:{' '}
-              </span>
-              <span>{receipt.notes}</span>
-            </div>)}
         </article>)}
     </AppShell>);
 }

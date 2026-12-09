@@ -6,6 +6,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
+import com.rizwill.rizwill_apartelle.Entity.Payment;
+import com.rizwill.rizwill_apartelle.Enum.BillStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -17,8 +19,6 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import com.rizwill.rizwill_apartelle.Entity.BillStatus;
-import com.rizwill.rizwill_apartelle.Entity.Payment;
 
 public interface PaymentRepository extends JpaRepository<Payment, Long>, JpaSpecificationExecutor<Payment> {
 
@@ -37,27 +37,23 @@ public interface PaymentRepository extends JpaRepository<Payment, Long>, JpaSpec
 	@EntityGraph(attributePaths = {"bill", "bill.room", "tenant", "recordedBy"})
 	List<Payment> findAll(Specification<Payment> spec, Sort sort);
 
-	boolean existsByNormalizedReferenceNumber(String normalizedReferenceNumber);
-
-	boolean existsByNormalizedReferenceNumberAndIdNot(String normalizedReferenceNumber, Long id);
-
 	@Query("""
 			select p from Payment p
 			join fetch p.tenant t
 			join fetch p.bill b
-			where p.normalizedReferenceNumber = :normalized
+			where upper(p.referenceNumber) = upper(:referenceNumber)
 			""")
-	Optional<Payment> findFirstByNormalizedReferenceWithDetails(@Param("normalized") String normalized);
+	Optional<Payment> findFirstByReferenceWithDetails(@Param("referenceNumber") String referenceNumber);
 
 	@Query("""
 			select p from Payment p
 			join fetch p.tenant t
 			join fetch p.bill b
-			where p.normalizedReferenceNumber = :normalized
+			where upper(p.referenceNumber) = upper(:referenceNumber)
 			  and p.id <> :excludeId
 			""")
-	Optional<Payment> findFirstByNormalizedReferenceAndIdNotWithDetails(
-			@Param("normalized") String normalized,
+	Optional<Payment> findFirstByReferenceAndIdNotWithDetails(
+			@Param("referenceNumber") String referenceNumber,
 			@Param("excludeId") Long excludeId
 	);
 
@@ -73,7 +69,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long>, JpaSpec
 			join fetch p.tenant t
 			join fetch p.recordedBy u
 			where p.bill.id = :billId
-			order by p.paymentDate desc, p.createdAt desc, p.id desc
+			order by p.paymentDate desc, p.id desc
 			""")
 	List<Payment> findByBillIdWithDetails(@Param("billId") Long billId);
 
@@ -94,7 +90,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long>, JpaSpec
 			join fetch p.tenant t
 			join fetch p.recordedBy u
 			where p.tenant.id = :tenantId
-			order by p.paymentDate desc, p.createdAt desc, p.id desc
+			order by p.paymentDate desc, p.id desc
 			""")
 	List<Payment> findByTenantIdWithDetails(@Param("tenantId") Long tenantId);
 
@@ -116,8 +112,6 @@ public interface PaymentRepository extends JpaRepository<Payment, Long>, JpaSpec
 			@Param("excludedStatus") BillStatus excludedStatus
 	);
 
-	Optional<Payment> findTopByReceiptNumberStartingWithOrderByReceiptNumberDesc(String prefix);
-
 	@Query("select p.receiptNumber from Payment p where p.receiptNumber like concat(:prefix, '%')")
 	List<String> findReceiptNumbersByPrefix(@Param("prefix") String prefix);
 
@@ -130,7 +124,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Long>, JpaSpec
 			where (:dateFrom is null or p.paymentDate >= :dateFrom)
 			  and (:dateTo is null or p.paymentDate <= :dateTo)
 			  and (:recordedById is null or u.id = :recordedById)
-			order by p.paymentDate desc, p.createdAt desc, p.id desc
+			order by p.paymentDate desc, p.id desc
 			""")
 	List<Payment> findForCollectionSummary(
 			@Param("dateFrom") LocalDate dateFrom,

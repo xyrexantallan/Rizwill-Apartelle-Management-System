@@ -1,17 +1,16 @@
 package com.rizwill.rizwill_apartelle.Dto;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.time.LocalDate;
 
 import com.rizwill.rizwill_apartelle.Entity.Bill;
-import com.rizwill.rizwill_apartelle.Entity.BillStatus;
 import com.rizwill.rizwill_apartelle.Entity.Payment;
-import com.rizwill.rizwill_apartelle.Entity.PaymentMethod;
 import com.rizwill.rizwill_apartelle.Entity.Room;
-import com.rizwill.rizwill_apartelle.Entity.RoomStatus;
 import com.rizwill.rizwill_apartelle.Entity.Tenant;
 import com.rizwill.rizwill_apartelle.Entity.User;
+import com.rizwill.rizwill_apartelle.Enum.BillStatus;
+import com.rizwill.rizwill_apartelle.Enum.PaymentMethod;
+import com.rizwill.rizwill_apartelle.Enum.RoomStatus;
 
 public record PaymentDto(
 		Long id,
@@ -31,11 +30,8 @@ public record PaymentDto(
 		PaymentMethod method,
 		String referenceNumber,
 		LocalDate paymentDate,
-		String notes,
 		Long recordedById,
-		String recordedByName,
-		Instant createdAt,
-		Instant updatedAt
+		String recordedByName
 ) {
 
 	public static PaymentDto from(Payment payment) {
@@ -62,11 +58,8 @@ public record PaymentDto(
 				payment.getMethod(),
 				payment.getReferenceNumber(),
 				payment.getPaymentDate(),
-				payment.getNotes(),
 				recordedBy != null ? recordedBy.getId() : null,
-				recordedBy != null ? recordedBy.getFullName() : null,
-				payment.getCreatedAt(),
-				payment.getUpdatedAt()
+				recordedBy != null ? recordedBy.getFullName() : null
 		);
 	}
 }

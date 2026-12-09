@@ -1,4 +1,4 @@
-import { formatPaymentMethod } from '../pages/billingHelpers';
+import { formatPaymentMethod } from '../utils/billingHelpers';
 
 const PAYMENT_METHODS = ['CASH', 'GCASH', 'BANK_TRANSFER'];
 

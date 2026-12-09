@@ -1,22 +1,24 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CreditCard } from 'lucide-react';
-import { apiGet, apiPost, createIdempotencyKey } from '../api/client';
-import { formatPeso, getTodayPhIso } from '../utils/format';
-import { extractApiErrorMessage, extractFieldErrors, safeRoomStatus } from '../utils/apiHelpers';
+import { apiGet, apiPost } from '../../../shared/api/client';
+import { formatPeso, getTodayPhIso } from '../../../shared/utils/format';
+import { extractApiErrorMessage, extractFieldErrors, safeRoomStatus } from '../../../shared/utils/apiHelpers';
 import {
     formatBillingMonth,
     parseRequiredMoney,
     toMoneyInput,
     validatePaymentReference,
-} from '../pages/billingHelpers';
-import { AlertBanner } from './AlertBanner';
-import { FormField } from './FormField';
-import { KeyTag } from './KeyTag';
-import { ModalDialog } from './ModalDialog';
+} from '../utils/billingHelpers';
+import {
+    AlertBanner,
+    FormField,
+    KeyTag,
+    ModalDialog,
+    PesoAmount,
+    StatusChip,
+} from '../../../shared/components';
 import { PaymentMethodToggle } from './PaymentMethodToggle';
 import { PaymentReferenceField } from './PaymentReferenceField';
-import { PesoAmount } from './PesoAmount';
-import { StatusChip } from './StatusChip';
 
 function validatePaymentForm(form, targetBill, requireBillSelect) {
     const errors = {};
@@ -38,9 +40,6 @@ function validatePaymentForm(form, targetBill, requireBillSelect) {
         errors.paymentDate = 'Payment date is required.';
     } else if (form.paymentDate > todayPh) {
         errors.paymentDate = 'Payment date cannot be in the future.';
-    }
-    if (form.notes.trim().length > 1000) {
-        errors.notes = 'Notes must not exceed 1000 characters.';
     }
     return errors;
 }
@@ -68,7 +67,6 @@ function RecordPaymentForm({
         method: 'CASH',
         referenceNumber: '',
         paymentDate: getTodayPhIso(),
-        notes: '',
     }));
     const [touched, setTouched] = useState({});
     const [submitted, setSubmitted] = useState(false);
@@ -77,12 +75,7 @@ function RecordPaymentForm({
     const [refVerify, setRefVerify] = useState({ checking: false, duplicate: false });
 
     const savingRef = useRef(false);
-    const idemKeyRef = useRef('');
-    const uid = useId();
-
-    useEffect(() => {
-        idemKeyRef.current = createIdempotencyKey();
-    }, []);
+    const uid = 'record-payment';
 
     useEffect(() => {
         if (hasFixedBill) return;
@@ -108,7 +101,6 @@ function RecordPaymentForm({
                                     preselected = single;
                                 }
                             } catch {
-                                // Leave unselected if bill does not exist
                             }
                         }
                     }
@@ -193,17 +185,12 @@ function RecordPaymentForm({
             method: form.method,
             referenceNumber: form.method === 'CASH' ? null : form.referenceNumber.trim() || null,
             paymentDate: form.paymentDate,
-            notes: form.notes.trim() || null,
         };
-        const idemKey = idemKeyRef.current || createIdempotencyKey();
-        idemKeyRef.current = idemKey;
 
         savingRef.current = true;
         setSaving(true);
         try {
-            const created = await apiPost('/payments', payload, {
-                headers: { 'Idempotency-Key': idemKey },
-            });
+            const created = await apiPost('/payments', payload);
             onSuccess(created, selectedBill);
         } catch (err) {
             setServerError(extractApiErrorMessage(err, 'Could not record payment.'));
@@ -247,38 +234,37 @@ function RecordPaymentForm({
                     }
                     error={visibleError('billId')}
                 >
-                    {(fieldProps) => (
-                        <select
-                            {...fieldProps}
-                            className="form-select"
-                            value={form.billId}
-                            onChange={(e) => {
-                                const nextBillId = e.target.value;
-                                const picked = payableBills.find(
-                                    (b) => String(b.id) === nextBillId
-                                );
-                                setForm((prev) => ({
-                                    ...prev,
-                                    billId: nextBillId,
-                                    amount: picked ? toMoneyInput(picked.balanceAmount) : '',
-                                }));
-                                setTouched((t) => ({ ...t, billId: true }));
-                                setServerError(null);
-                            }}
-                            disabled={saving || payableLoading}
-                            required
-                        >
-                            <option value="">Select bill…</option>
-                            {payableBills.map((b) => (
-                                <option key={b.id} value={b.id}>
-                                    {b.tenantName}
-                                    {b.roomNumber ? ` · Room ${b.roomNumber}` : ''} ·{' '}
-                                    {formatBillingMonth(b.billingMonth, true)} · Balance{' '}
-                                    {formatPeso(b.balanceAmount)}
-                                </option>
-                            ))}
-                        </select>
-                    )}
+                    <select
+                        id={`${uid}-bill`}
+                        className="form-select"
+                        value={form.billId}
+                        onChange={(e) => {
+                            const nextBillId = e.target.value;
+                            const picked = payableBills.find(
+                                (b) => String(b.id) === nextBillId
+                            );
+                            setForm((prev) => ({
+                                ...prev,
+                                billId: nextBillId,
+                                amount: picked ? toMoneyInput(picked.balanceAmount) : '',
+                            }));
+                            setTouched((t) => ({ ...t, billId: true }));
+                            setServerError(null);
+                        }}
+                        disabled={saving || payableLoading}
+                        required
+                        aria-invalid={Boolean(visibleError('billId'))}
+                    >
+                        <option value="">Select bill…</option>
+                        {payableBills.map((b) => (
+                            <option key={b.id} value={b.id}>
+                                {b.tenantName}
+                                {b.roomNumber ? ` · Room ${b.roomNumber}` : ''} ·{' '}
+                                {formatBillingMonth(b.billingMonth, true)} · Balance{' '}
+                                {formatPeso(b.balanceAmount)}
+                            </option>
+                        ))}
+                    </select>
                 </FormField>
             )}
 
@@ -326,25 +312,24 @@ function RecordPaymentForm({
                 }
                 error={visibleError('amount')}
             >
-                {(fieldProps) => (
-                    <input
-                        {...fieldProps}
-                        type="number"
-                        inputMode="decimal"
-                        step="0.01"
-                        min="0.01"
-                        max={selectedBill ? Number(selectedBill.balanceAmount) : undefined}
-                        className="form-input tabular-nums"
-                        placeholder="0.00"
-                        value={form.amount}
-                        onChange={(e) => {
-                            setForm((prev) => ({ ...prev, amount: e.target.value }));
-                            setTouched((t) => ({ ...t, amount: true }));
-                        }}
-                        disabled={saving}
-                        required
-                    />
-                )}
+                <input
+                    id={`${uid}-amount`}
+                    type="number"
+                    inputMode="decimal"
+                    step="0.01"
+                    min="0.01"
+                    max={selectedBill ? Number(selectedBill.balanceAmount) : undefined}
+                    className="form-input tabular-nums"
+                    placeholder="0.00"
+                    value={form.amount}
+                    onChange={(e) => {
+                        setForm((prev) => ({ ...prev, amount: e.target.value }));
+                        setTouched((t) => ({ ...t, amount: true }));
+                    }}
+                    disabled={saving}
+                    required
+                    aria-invalid={Boolean(visibleError('amount'))}
+                />
             </FormField>
 
             <PaymentMethodToggle
@@ -384,40 +369,20 @@ function RecordPaymentForm({
                 required
                 error={visibleError('paymentDate')}
             >
-                {(fieldProps) => (
-                    <input
-                        {...fieldProps}
-                        type="date"
-                        max={getTodayPhIso()}
-                        className="form-input tabular-nums"
-                        value={form.paymentDate}
-                        onChange={(e) => {
-                            setForm((prev) => ({ ...prev, paymentDate: e.target.value }));
-                            setTouched((t) => ({ ...t, paymentDate: true }));
-                        }}
-                        disabled={saving}
-                        required
-                    />
-                )}
-            </FormField>
-
-            <FormField
-                id={`${uid}-notes`}
-                label="Notes"
-                hint="Optional"
-                error={visibleError('notes')}
-            >
-                {(fieldProps) => (
-                    <input
-                        {...fieldProps}
-                        type="text"
-                        className="form-input"
-                        placeholder="Optional note"
-                        value={form.notes}
-                        onChange={(e) => setForm((prev) => ({ ...prev, notes: e.target.value }))}
-                        disabled={saving}
-                    />
-                )}
+                <input
+                    id={`${uid}-date`}
+                    type="date"
+                    max={getTodayPhIso()}
+                    className="form-input tabular-nums"
+                    value={form.paymentDate}
+                    onChange={(e) => {
+                        setForm((prev) => ({ ...prev, paymentDate: e.target.value }));
+                        setTouched((t) => ({ ...t, paymentDate: true }));
+                    }}
+                    disabled={saving}
+                    required
+                    aria-invalid={Boolean(visibleError('paymentDate'))}
+                />
             </FormField>
 
             <div className="button-row button-row--end mt-4">
