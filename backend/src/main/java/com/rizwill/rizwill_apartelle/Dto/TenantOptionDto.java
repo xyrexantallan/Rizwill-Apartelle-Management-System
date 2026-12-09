@@ -1,9 +1,9 @@
 package com.rizwill.rizwill_apartelle.Dto;
 
 import com.rizwill.rizwill_apartelle.Entity.Room;
-import com.rizwill.rizwill_apartelle.Entity.RoomStatus;
+import com.rizwill.rizwill_apartelle.Enum.RoomStatus;
 import com.rizwill.rizwill_apartelle.Entity.Tenant;
-import com.rizwill.rizwill_apartelle.Entity.TenantStatus;
+import com.rizwill.rizwill_apartelle.Enum.TenantStatus;
 
 public record TenantOptionDto(
 		Long id,

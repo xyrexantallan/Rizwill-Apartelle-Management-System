@@ -16,7 +16,7 @@ import com.rizwill.rizwill_apartelle.Common.ResourceNotFoundException;
 import com.rizwill.rizwill_apartelle.Common.SpecUtils;
 import com.rizwill.rizwill_apartelle.Entity.Room;
 import com.rizwill.rizwill_apartelle.Repository.RoomRepository;
-import com.rizwill.rizwill_apartelle.Entity.RoomStatus;
+import com.rizwill.rizwill_apartelle.Enum.RoomStatus;
 import com.rizwill.rizwill_apartelle.Service.TenantUnpaidBalanceLookup.UnpaidBalanceSummary;
 import com.rizwill.rizwill_apartelle.Dto.AssignRoomRequest;
 import com.rizwill.rizwill_apartelle.Dto.CreateTenantRequest;
@@ -38,7 +38,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.rizwill.rizwill_apartelle.Entity.Tenant;
 import com.rizwill.rizwill_apartelle.Repository.TenantRepository;
-import com.rizwill.rizwill_apartelle.Entity.TenantStatus;
+import com.rizwill.rizwill_apartelle.Enum.TenantStatus;
 
 @Service
 public class TenantService {
@@ -78,7 +78,6 @@ public class TenantService {
 			SpecUtils.addLikeAny(
 					predicates, cb, search,
 					root.get("fullName"),
-					root.get("normalizedName"),
 					root.get("contactNumber"),
 					roomJoin.get("roomNumber")
 			);
@@ -118,15 +117,12 @@ public class TenantService {
 		String normalizedName = NameNormalizer.normalize(fullName);
 
 		String normalizedContact = PhoneNormalizer.normalizeAndValidate(request.contactNumber(), "Contact number");
-		EmergencyContact emergency = validateEmergencyContact(
-				request.emergencyContactName(),
-				request.emergencyContactNumber(),
-				normalizedContact
-		);
 		validateMoveInDate(request.moveInDate());
 
-		if (tenantRepository.existsByNormalizedNameAndContactNumberAndStatus(
-				normalizedName, normalizedContact, TenantStatus.ACTIVE)) {
+		boolean duplicate = tenantRepository.findByContactNumberAndStatus(normalizedContact, TenantStatus.ACTIVE)
+				.stream()
+				.anyMatch(existing -> NameNormalizer.normalize(existing.getFullName()).equals(normalizedName));
+		if (duplicate) {
 			throw BusinessRuleException.conflict(
 					"DUPLICATE_ACTIVE_TENANT",
 					"An active tenant with this name and contact number already exists."
@@ -135,10 +131,7 @@ public class TenantService {
 
 		Tenant tenant = new Tenant();
 		tenant.setFullName(fullName);
-		tenant.setNormalizedName(normalizedName);
 		tenant.setContactNumber(normalizedContact);
-		tenant.setEmergencyContactName(emergency.name());
-		tenant.setEmergencyContactNumber(emergency.phone());
 		tenant.setMoveInDate(request.moveInDate());
 		tenant.setStatus(TenantStatus.ACTIVE);
 
@@ -169,16 +162,14 @@ public class TenantService {
 		String normalizedName = NameNormalizer.normalize(fullName);
 
 		String normalizedContact = PhoneNormalizer.normalizeAndValidate(request.contactNumber(), "Contact number");
-		EmergencyContact emergency = validateEmergencyContact(
-				request.emergencyContactName(),
-				request.emergencyContactNumber(),
-				normalizedContact
-		);
 		validateMoveInDate(request.moveInDate());
 
-		if (tenant.getStatus() == TenantStatus.ACTIVE
-				&& tenantRepository.existsByNormalizedNameAndContactNumberAndStatusAndIdNot(
-						normalizedName, normalizedContact, TenantStatus.ACTIVE, tenant.getId())) {
+		boolean duplicate = tenant.getStatus() == TenantStatus.ACTIVE
+				&& tenantRepository.findByContactNumberAndStatus(normalizedContact, TenantStatus.ACTIVE)
+						.stream()
+						.anyMatch(existing -> !existing.getId().equals(tenant.getId())
+								&& NameNormalizer.normalize(existing.getFullName()).equals(normalizedName));
+		if (duplicate) {
 			throw BusinessRuleException.conflict(
 					"DUPLICATE_ACTIVE_TENANT",
 					"Another active tenant already has this name and contact number."
@@ -193,10 +184,7 @@ public class TenantService {
 		}
 
 		tenant.setFullName(fullName);
-		tenant.setNormalizedName(normalizedName);
 		tenant.setContactNumber(normalizedContact);
-		tenant.setEmergencyContactName(emergency.name());
-		tenant.setEmergencyContactNumber(emergency.phone());
 		tenant.setMoveInDate(request.moveInDate());
 
 		Tenant saved = tenantRepository.save(tenant);
@@ -259,7 +247,6 @@ public class TenantService {
 			);
 		}
 
-		// Lock both rooms in deterministic ID order to prevent deadlocks
 		Long firstLockId = Math.min(oldRoomId, targetRoomId);
 		Long secondLockId = Math.max(oldRoomId, targetRoomId);
 		Room firstLocked = ResourceNotFoundException.requireFound(
@@ -335,7 +322,6 @@ public class TenantService {
 		Room historicalRoom = tenant.getRoom();
 		tenant.setStatus(TenantStatus.MOVED_OUT);
 		tenant.setMoveOutDate(moveOutDate);
-		// Keep tenant.room intact as the historical room while freeing occupancy
 		Tenant saved = tenantRepository.saveAndFlush(tenant);
 
 		if (historicalRoom != null) {
@@ -347,7 +333,6 @@ public class TenantService {
 			roomRepository.save(lockedRoom);
 		}
 
-		// Move-out is NEVER blocked for unpaid bills; surface a clear warning instead
 		UnpaidBalanceSummary summary = lookupUnpaidSummary(saved.getId());
 		String warning = buildUnpaidWarning(summary);
 
@@ -418,38 +403,6 @@ public class TenantService {
 		return cleaned;
 	}
 
-	private EmergencyContact validateEmergencyContact(
-			String rawName,
-			String rawPhone,
-			String normalizedTenantPhone
-	) {
-		String emName = collapseSpaces(rawName);
-		String emPhoneRaw = trimToNull(rawPhone);
-		if ((emName != null) != (emPhoneRaw != null)) {
-			throw BusinessRuleException.unprocessable(
-					"INCOMPLETE_EMERGENCY_CONTACT",
-					"Provide both emergency contact name and mobile number, or leave both blank."
-			);
-		}
-		if (emName == null) {
-			return new EmergencyContact(null, null);
-		}
-		if (!NameNormalizer.hasValidPersonNameCharacters(emName) || emName.length() < 2) {
-			throw BusinessRuleException.unprocessable(
-					"INVALID_EMERGENCY_CONTACT_NAME",
-					"Emergency contact name must contain valid letters."
-			);
-		}
-		String emPhone = PhoneNormalizer.normalizeAndValidate(emPhoneRaw, "Emergency contact number");
-		if (emPhone.equals(normalizedTenantPhone)) {
-			throw BusinessRuleException.unprocessable(
-					"SAME_EMERGENCY_CONTACT",
-					"Emergency contact number cannot be the same as the tenant's own mobile number."
-			);
-		}
-		return new EmergencyContact(emName, emPhone);
-	}
-
 	private void validateMoveInDate(LocalDate moveInDate) {
 		LocalDate maxMoveIn = LocalDate.now(clock).plusYears(1);
 		if (moveInDate == null || moveInDate.isBefore(MIN_MOVE_IN_DATE) || moveInDate.isAfter(maxMoveIn)) {
@@ -470,12 +423,5 @@ public class TenantService {
 
 	private static String collapseSpaces(String value) {
 		return NameNormalizer.collapseSpacesOrNull(value);
-	}
-
-	private static String trimToNull(String value) {
-		return NameNormalizer.trimToNull(value);
-	}
-
-	private record EmergencyContact(String name, String phone) {
 	}
 }

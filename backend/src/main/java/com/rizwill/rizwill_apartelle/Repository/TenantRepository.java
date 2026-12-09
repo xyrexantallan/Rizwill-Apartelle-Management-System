@@ -3,6 +3,8 @@ package com.rizwill.rizwill_apartelle.Repository;
 import java.util.List;
 import java.util.Optional;
 
+import com.rizwill.rizwill_apartelle.Entity.Tenant;
+import com.rizwill.rizwill_apartelle.Enum.TenantStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -13,8 +15,6 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import com.rizwill.rizwill_apartelle.Entity.Tenant;
-import com.rizwill.rizwill_apartelle.Entity.TenantStatus;
 
 public interface TenantRepository extends JpaRepository<Tenant, Long>, JpaSpecificationExecutor<Tenant> {
 
@@ -40,15 +40,11 @@ public interface TenantRepository extends JpaRepository<Tenant, Long>, JpaSpecif
 
 	long countByStatus(TenantStatus status);
 
+	List<Tenant> findByContactNumberAndStatus(String contactNumber, TenantStatus status);
+
 	boolean existsByContactNumberAndStatus(String contactNumber, TenantStatus status);
 
 	boolean existsByContactNumberAndStatusAndIdNot(String contactNumber, TenantStatus status, Long id);
-
-	boolean existsByNormalizedNameAndContactNumberAndStatus(String normalizedName, String contactNumber, TenantStatus status);
-
-	boolean existsByNormalizedNameAndContactNumberAndStatusAndIdNot(String normalizedName, String contactNumber, TenantStatus status, Long id);
-
-	List<Tenant> findByNormalizedNameAndStatus(String normalizedName, TenantStatus status);
 
 	@Query("select t.room.id, count(t) from Tenant t where t.status = :status and t.room is not null group by t.room.id")
 	List<Object[]> countByRoomGroupedAndStatus(@Param("status") TenantStatus status);
