@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Eye, EyeOff, KeyRound } from 'lucide-react';
-import { apiPost, ApiError } from '../api/client';
-import { AlertBanner, FormField, KeyTag, LoadingState, PasswordChecklist } from '../components';
-import { validatePasswordStrength } from '../utils/format';
+import { apiPost, ApiError } from '../../../shared/api/client';
+import { AlertBanner, FormField, KeyTag, LoadingState, PasswordChecklist } from '../../../shared/components';
+import { validatePasswordStrength } from '../../../shared/utils/format';
 
 export function ResetPasswordPage() {
     const [searchParams] = useSearchParams();
@@ -28,9 +28,9 @@ export function ResetPasswordPage() {
     const submittingRef = useRef(false);
     const passwordRef = useRef(null);
     const confirmRef = useRef(null);
-    const passwordId = useId();
-    const rulesId = useId();
-    const confirmId = useId();
+    const passwordId = 'reset-password-new';
+    const rulesId = 'reset-password-rules';
+    const confirmId = 'reset-password-confirm';
 
     useEffect(() => {
         document.title = 'Choose a new password | Rizwill Apartelle';
@@ -205,78 +205,74 @@ export function ResetPasswordPage() {
                         )}
 
                         <FormField id={passwordId} label="New password" required error={passwordError}>
-                            {(fieldProps) => (
-                                <>
-                                    <PasswordChecklist id={rulesId} password={newPassword} />
-                                    <div className="password-input-wrap">
-                                        <input
-                                            {...fieldProps}
-                                            ref={passwordRef}
-                                            type={showPassword ? 'text' : 'password'}
-                                            name="newPassword"
-                                            className="form-input"
-                                            value={newPassword}
-                                            aria-describedby={[rulesId, fieldProps['aria-describedby']].filter(Boolean).join(' ')}
-                                            onChange={(e) => {
-                                                setNewPassword(e.target.value);
-                                                if (passwordError)
-                                                    setPasswordError(null);
-                                                if (serverError)
-                                                    setServerError(null);
-                                            }}
-                                            onBlur={() => {
-                                                if (newPassword) {
-                                                    const res = validatePasswordStrength(newPassword);
-                                                    setPasswordError(res.valid ? null : (res.error ?? null));
-                                                }
-                                            }}
-                                            autoComplete="new-password"
-                                            enterKeyHint="next"
-                                            maxLength={72}
-                                            required
-                                            disabled={submitting}
-                                        />
-                                        <button
-                                            type="button"
-                                            className="btn btn-secondary btn-icon"
-                                            onClick={() => setShowPassword((prev) => !prev)}
-                                            aria-pressed={showPassword}
-                                            aria-label={showPassword ? 'Hide password' : 'Show password'}
-                                            disabled={submitting}
-                                        >
-                                            {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
-                                        </button>
-                                    </div>
-                                </>
-                            )}
-                        </FormField>
-
-                        <FormField id={confirmId} label="Confirm new password" required error={confirmError}>
-                            {(fieldProps) => (
+                            <PasswordChecklist id={rulesId} password={newPassword} />
+                            <div className="password-input-wrap">
                                 <input
-                                    {...fieldProps}
-                                    ref={confirmRef}
+                                    id={passwordId}
+                                    ref={passwordRef}
                                     type={showPassword ? 'text' : 'password'}
-                                    name="confirmPassword"
+                                    name="newPassword"
                                     className="form-input"
-                                    value={confirmPassword}
+                                    value={newPassword}
+                                    aria-describedby={rulesId}
+                                    aria-invalid={Boolean(passwordError)}
                                     onChange={(e) => {
-                                        setConfirmPassword(e.target.value);
-                                        if (confirmError)
-                                            setConfirmError(null);
+                                        setNewPassword(e.target.value);
+                                        if (passwordError)
+                                            setPasswordError(null);
+                                        if (serverError)
+                                            setServerError(null);
                                     }}
                                     onBlur={() => {
-                                        if (confirmPassword && confirmPassword !== newPassword) {
-                                            setConfirmError('Passwords do not match.');
+                                        if (newPassword) {
+                                            const res = validatePasswordStrength(newPassword);
+                                            setPasswordError(res.valid ? null : (res.error ?? null));
                                         }
                                     }}
                                     autoComplete="new-password"
-                                    enterKeyHint="done"
+                                    enterKeyHint="next"
                                     maxLength={72}
                                     required
                                     disabled={submitting}
                                 />
-                            )}
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary btn-icon"
+                                    onClick={() => setShowPassword((prev) => !prev)}
+                                    aria-pressed={showPassword}
+                                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                                    disabled={submitting}
+                                >
+                                    {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                                </button>
+                            </div>
+                        </FormField>
+
+                        <FormField id={confirmId} label="Confirm new password" required error={confirmError}>
+                            <input
+                                id={confirmId}
+                                ref={confirmRef}
+                                type={showPassword ? 'text' : 'password'}
+                                name="confirmPassword"
+                                className="form-input"
+                                value={confirmPassword}
+                                aria-invalid={Boolean(confirmError)}
+                                onChange={(e) => {
+                                    setConfirmPassword(e.target.value);
+                                    if (confirmError)
+                                        setConfirmError(null);
+                                }}
+                                onBlur={() => {
+                                    if (confirmPassword && confirmPassword !== newPassword) {
+                                        setConfirmError('Passwords do not match.');
+                                    }
+                                }}
+                                autoComplete="new-password"
+                                enterKeyHint="done"
+                                maxLength={72}
+                                required
+                                disabled={submitting}
+                            />
                         </FormField>
 
                         <div style={{ marginBlockStart: 'var(--space-4)' }}>

@@ -1,9 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowLeft, Mail } from 'lucide-react';
-import { apiPost, ApiError } from '../api/client';
-import { AlertBanner, FormField, KeyTag } from '../components';
-import { validateEmail } from '../utils/format';
+import { apiPost, ApiError } from '../../../shared/api/client';
+import { AlertBanner, FormField, KeyTag } from '../../../shared/components';
+import { validateEmail } from '../../../shared/utils/format';
 
 const GENERIC_SUCCESS_MESSAGE =
     'If an account with that email exists, password reset instructions have been sent.';
@@ -16,7 +16,7 @@ export function ForgotPasswordPage() {
     const [submitting, setSubmitting] = useState(false);
     const submittingRef = useRef(false);
     const emailRef = useRef(null);
-    const emailId = useId();
+    const emailId = 'forgot-password-email';
 
     useEffect(() => {
         document.title = 'Forgot password | Rizwill Apartelle';
@@ -89,34 +89,33 @@ export function ForgotPasswordPage() {
 
                 <form onSubmit={handleSubmit} noValidate>
                     <FormField id={emailId} label="Account email" hint="Registered account email" required error={emailError}>
-                        {(fieldProps) => (
-                            <input
-                                {...fieldProps}
-                                ref={emailRef}
-                                type="email"
-                                name="email"
-                                className="form-input"
-                                value={email}
-                                onChange={(e) => {
-                                    setEmail(e.target.value);
-                                    if (emailError)
-                                        setEmailError(null);
-                                    if (serverError)
-                                        setServerError(null);
-                                }}
-                                onBlur={() => {
-                                    if (email.trim())
-                                        setEmailError(validateEmail(email).error ?? null);
-                                }}
-                                autoComplete="email"
-                                inputMode="email"
-                                autoCapitalize="none"
-                                autoCorrect="off"
-                                spellCheck={false}
-                                required
-                                disabled={submitting}
-                            />
-                        )}
+                        <input
+                            id={emailId}
+                            ref={emailRef}
+                            type="email"
+                            name="email"
+                            className="form-input"
+                            value={email}
+                            onChange={(e) => {
+                                setEmail(e.target.value);
+                                if (emailError)
+                                    setEmailError(null);
+                                if (serverError)
+                                    setServerError(null);
+                            }}
+                            onBlur={() => {
+                                if (email.trim())
+                                    setEmailError(validateEmail(email).error ?? null);
+                            }}
+                            autoComplete="email"
+                            inputMode="email"
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                            spellCheck={false}
+                            required
+                            disabled={submitting}
+                            aria-invalid={Boolean(emailError)}
+                        />
                     </FormField>
 
                     <div style={{ marginBlockStart: 'var(--space-4)' }}>
