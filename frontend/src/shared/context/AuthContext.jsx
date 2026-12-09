@@ -146,7 +146,6 @@ export function AuthProvider({ children }) {
             }
         }
         catch {
-            // Ignore logout transport errors; clear local session regardless
         }
         finally {
             clearAuthToken();
@@ -210,9 +209,6 @@ export function RequireAuth({ children }) {
     if (!isAuthenticated || !user) {
         return <Navigate to="/login" state={{ from: location }} replace />;
     }
-    if (user.mustChangePassword && location.pathname !== '/account') {
-        return <Navigate to="/account?forcePasswordChange=1" replace />;
-    }
     return <>{children}</>;
 }
 
@@ -231,9 +227,6 @@ export function RequireLandlord({ children }) {
     }
     if (!isAuthenticated || !user) {
         return <Navigate to="/login" state={{ from: location }} replace />;
-    }
-    if (user.mustChangePassword && location.pathname !== '/account') {
-        return <Navigate to="/account?forcePasswordChange=1" replace />;
     }
     if (!isLandlord) {
         return <Navigate to="/dashboard" replace />;

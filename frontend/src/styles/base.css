@@ -1,7 +1,3 @@
-/*
- * Base typography, reset, focus indicators, and ledger utilities.
- */
-
 *,
 *::before,
 *::after {
@@ -27,7 +23,6 @@ body {
   text-rendering: optimizeLegibility;
 }
 
-/* Headings: Zilla Slab 600-700, sentence case, line-height 1.2 */
 h1,
 h2,
 h3,
@@ -75,7 +70,6 @@ a:hover {
   color: var(--surface-teal-hover);
 }
 
-/* Form controls: NEVER < 16px, inherit Hanken Grotesk */
 button,
 input,
 select,
@@ -91,7 +85,6 @@ input[type='radio'] {
   accent-color: var(--color-wall-teal);
 }
 
-/* Remove browser increment/decrement stepper arrows on numeric inputs */
 input[type='number']::-webkit-inner-spin-button,
 input[type='number']::-webkit-outer-spin-button {
   -webkit-appearance: none;
@@ -103,7 +96,6 @@ input[type='number'] {
   -moz-appearance: textfield;
 }
 
-/* Accessible focus indicators */
 :focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
@@ -116,7 +108,6 @@ input[type='number'] {
   user-select: none;
 }
 
-/* Visually hidden utility (per modern-web-guidance accessibility guide) */
 .visually-hidden:where(:not(:focus-within, :active)) {
   position: absolute !important;
   clip-path: inset(50%) !important;
@@ -146,7 +137,6 @@ input[type='number'] {
   color: var(--color-paper);
 }
 
-/* Typography utilities */
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
@@ -163,7 +153,6 @@ input[type='number'] {
   max-width: var(--measure-prose);
 }
 
-/* Motion keyframes — ONLY stamp-press (200ms) and short dialog fade (150ms) */
 @keyframes stamp-press {
   0% {
     transform: scale(1.12);

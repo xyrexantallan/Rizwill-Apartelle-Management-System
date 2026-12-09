@@ -7,15 +7,6 @@ function isPointerOutsideDialog(event, dialog) {
         event.clientY < rect.top ||
         event.clientY > rect.bottom);
 }
-/**
- * Native <dialog> modal following modern-web-guidance (dialog, light-dismiss-a-dialog,
- * prevent-page-scroll-under-modal-dialog):
- * - Uses dialog.showModal() so the browser manages top-layer stacking, inert background,
- *   focus containment, Esc dismissal, and focus return to invoker.
- * - When `busy` is true (e.g., mid-submit), sets closedby="none", blocks the native
- *   `cancel` event, and disables the Close button so Esc/× never desyncs React state.
- * - Resets dialog.returnValue = '' on close so stale return values never leak.
- */
 export function ModalDialog({ open, onClose, title, description, size = 'md', lightDismiss = true, busy = false, footer, children, className = '', }) {
     const dialogRef = useRef(null);
     const onCloseRef = useRef(onClose);
@@ -63,7 +54,6 @@ export function ModalDialog({ open, onClose, title, description, size = 'md', li
             dialog.removeEventListener('close', handleClose);
         };
     }, []);
-    // Fallback for browsers without native <dialog closedby> (e.g. Safari)
     useEffect(() => {
         const dialog = dialogRef.current;
         if (!dialog || !lightDismiss || busy)

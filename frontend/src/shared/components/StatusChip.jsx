@@ -1,4 +1,4 @@
-import { AlertCircle, AlertTriangle, ArrowDown, ArrowUp, Ban, Check, CheckCircle2, Circle, CircleSlash, Clock, Flame, Hourglass, Minus, ShieldAlert, ShieldCheck, UserCheck, UserMinus, UserX, Wrench, XCircle, } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ArrowDown, ArrowUp, Check, CheckCircle2, Circle, CircleSlash, Clock, Flame, Hourglass, Minus, ShieldAlert, ShieldCheck, UserCheck, UserMinus, UserX, Wrench, XCircle, } from 'lucide-react';
 const STATUS_CONFIG = {
     PAID: { label: 'Paid', tone: 'green', Icon: CheckCircle2 },
     PARTIAL: { label: 'Partial', tone: 'brass', Icon: Hourglass },
@@ -10,7 +10,6 @@ const STATUS_CONFIG = {
     REJECTED: { label: 'Rejected', tone: 'red', Icon: XCircle },
     IN_PROGRESS: { label: 'In progress', tone: 'teal', Icon: Wrench },
     DONE: { label: 'Done', tone: 'green', Icon: CheckCircle2 },
-    CANCELLED: { label: 'Cancelled', tone: 'muted', Icon: Ban },
     DENIED: { label: 'Denied', tone: 'red', Icon: ShieldAlert },
     WARNING: { label: 'Warning', tone: 'brass', Icon: AlertTriangle },
     ACTIVE: { label: 'Active', tone: 'green', Icon: UserCheck },

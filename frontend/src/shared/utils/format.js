@@ -5,12 +5,10 @@ function toValidDate(value) {
     if (value instanceof Date) {
         return Number.isNaN(value.getTime()) ? null : value;
     }
-    // Treat pure ISO date YYYY-MM-DD as local Manila date without UTC drift
     if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
         const [y, m, d] = value.split('-').map(Number);
         return new Date(Date.UTC(y, m - 1, d, 4, 0, 0));
     }
-    // Treat timezone-naive LocalDateTime from backend as Asia/Manila (+08:00)
     if (typeof value === 'string' &&
         /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) &&
         !/[zZ]|[+-]\d{2}:?\d{2}$/.test(value)) {
@@ -79,10 +77,6 @@ export function formatPhDate(value, fallback = '—') {
     const date = toValidDate(value);
     return date ? phDateFormatter.format(date) : fallback;
 }
-export function formatPhDateLong(value, fallback = '—') {
-    const date = toValidDate(value);
-    return date ? phDateLongFormatter.format(date) : fallback;
-}
 export function formatPhDateTime(value, fallback = '—') {
     const date = toValidDate(value);
     return date ? phDateTimeFormatter.format(date) : fallback;
@@ -148,11 +142,7 @@ export function formatPeso(amount) {
     const prefix = numeric < 0 ? '-₱' : '₱';
     return `${prefix}${pesoNumberFormatter.format(Math.abs(numeric))}`;
 }
-/**
- * Normalizes Philippine mobile numbers (`09...`, `+639...`, `639...`,
- * with spaces, dashes, or parentheses) into `09XXXXXXXXX`.
- */
-export function normalizePhPhone(raw) {
+function normalizePhPhone(raw) {
     const cleaned = raw.trim().replace(/[\s\-().]/g, '');
     if (cleaned.startsWith('+639') && cleaned.length === 13) {
         return `0${cleaned.slice(3)}`;
@@ -165,22 +155,13 @@ export function normalizePhPhone(raw) {
     }
     return cleaned;
 }
-/**
- * Detects obviously fake Philippine mobile numbers (matching backend PhoneNormalizer):
- * - All identical digits after 09 (e.g., 09111111111)
- * - 7+ consecutive identical digits anywhere in tail (e.g., 09170000000)
- * - Repeated 2-digit or 3-digit patterns after 09 (e.g., 09121212121, 09123123123)
- * - Ascending or descending 6+ digit runs (e.g., 09123456789, 09987654321)
- */
 export function isFakePhPhone(normalized) {
     if (!/^09\d{9}$/.test(normalized))
         return false;
-    const tail = normalized.slice(2); // 9 digits after "09"
-    // All identical digits after 09
+    const tail = normalized.slice(2);
     if (/^(\d)\1{8}$/.test(tail)) {
         return true;
     }
-    // 7+ consecutive identical digits anywhere in tail
     let sameRun = 1;
     for (let i = 1; i < tail.length; i++) {
         if (tail[i] === tail[i - 1]) {
@@ -192,7 +173,6 @@ export function isFakePhPhone(normalized) {
             sameRun = 1;
         }
     }
-    // Repeated 2-digit or 3-digit pattern across tail
     for (const period of [2, 3]) {
         let matches = true;
         for (let i = period; i < tail.length; i++) {
@@ -204,7 +184,6 @@ export function isFakePhPhone(normalized) {
         if (matches)
             return true;
     }
-    // Ascending or descending run of 6+ consecutive digits anywhere in the 11-digit number
     let ascRun = 1;
     let descRun = 1;
     for (let i = 1; i < normalized.length; i++) {
@@ -298,15 +277,6 @@ export function validatePhPhone(input, required = true) {
         };
     }
     return { valid: true, normalized };
-}
-export function maskPhPhone(phone) {
-    if (!phone)
-        return '—';
-    const normalized = normalizePhPhone(phone);
-    if (!/^09\d{9}$/.test(normalized)) {
-        return phone;
-    }
-    return `${normalized.slice(0, 4)} ••• ${normalized.slice(7)}`;
 }
 export function formatPhPhoneDisplay(phone) {
     if (!phone)

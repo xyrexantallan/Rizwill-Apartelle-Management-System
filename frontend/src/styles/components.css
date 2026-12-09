@@ -1,11 +1,3 @@
-/*
- * Rizwill Apartelle Shared Component & Layout Styles
- * Strictly references tokens from tokens.css (zero literal colors).
- */
-
-/* ==========================================================================
-   Buttons
-   ========================================================================== */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -119,9 +111,6 @@
   }
 }
 
-/* ==========================================================================
-   AppShell — Sidebar, Main Ledger Sheet, Bottom Mobile Bar
-   ========================================================================== */
 .app-layout {
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
@@ -320,7 +309,6 @@
   background-color: var(--surface-sidebar-hover);
 }
 
-/* Main ledger area */
 .app-main {
   padding: var(--space-4);
   min-width: 0;
@@ -393,7 +381,6 @@
   gap: var(--space-4);
 }
 
-/* Ruled sections & ledger dividers */
 .sheet-section {
   display: flex;
   flex-direction: column;
@@ -464,7 +451,6 @@
   border-radius: var(--radius-sheet);
 }
 
-/* Mobile bottom navigation & More sheet */
 .app-bottom-nav {
   display: none;
 }
@@ -602,9 +588,6 @@
   }
 }
 
-/* ==========================================================================
-   Signature KeyTag Component
-   ========================================================================== */
 .key-tag {
   position: relative;
   display: inline-flex;
@@ -727,7 +710,6 @@
   color: var(--color-muted-ink);
 }
 
-/* Crisp thin diagonal strike line for UNAVAILABLE tags (no gradient wash) */
 .key-tag-strike {
   position: absolute;
   inset: 0;
@@ -743,9 +725,6 @@
   stroke-opacity: 0.45;
 }
 
-/* ==========================================================================
-   StatusChip Component
-   ========================================================================== */
 .status-chip {
   display: inline-flex;
   align-items: center;
@@ -778,7 +757,6 @@
   color: var(--color-stamp-red);
 }
 
-/* Brass fill/border only — ALWAYS ink text for >= 4.5:1 contrast */
 .status-chip--brass {
   background-color: var(--surface-brass-tint);
   border-color: var(--color-brass);
@@ -807,9 +785,6 @@
   animation: stamp-press var(--duration-stamp) var(--ease-standard);
 }
 
-/* ==========================================================================
-   RubberStamp Component (ONLY PAID, VOIDED, DENIED)
-   ========================================================================== */
 .rubber-stamp {
   position: relative;
   display: inline-flex;
@@ -875,9 +850,6 @@
   animation: rubber-stamp-press var(--duration-stamp) var(--ease-standard);
 }
 
-/* ==========================================================================
-   PesoAmount
-   ========================================================================== */
 .peso-amount {
   display: inline-flex;
   align-items: baseline;
@@ -894,9 +866,6 @@
   font-weight: 600;
 }
 
-/* ==========================================================================
-   AlertBanner
-   ========================================================================== */
 .alert-banner {
   display: flex;
   flex-wrap: wrap;
@@ -922,7 +891,6 @@
   color: var(--color-stamp-red);
 }
 
-/* Brass border/tint + ink text ONLY (never brass text on light background) */
 .alert-banner--warning {
   background-color: var(--surface-brass-tint);
   border-color: var(--color-brass);
@@ -995,9 +963,6 @@
   flex-shrink: 0;
 }
 
-/* ==========================================================================
-   FormField & Inputs (per modern-web-guidance forms + accessible-error-announcement)
-   ========================================================================== */
 .form-field {
   display: flex;
   flex-direction: column;
@@ -1077,6 +1042,17 @@
   line-height: 1.25;
 }
 
+.form-input[type='number'] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+
+.form-input[type='number']::-webkit-outer-spin-button,
+.form-input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
 .form-input:hover:not(:disabled),
 .form-select:hover:not(:disabled),
 .form-textarea:hover:not(:disabled) {
@@ -1104,7 +1080,6 @@
   resize: vertical;
 }
 
-/* Only show error styling after user interaction or explicit aria-invalid="true" */
 :is(.form-input, .form-select, .form-textarea):is(:user-invalid, [aria-invalid='true']) {
   border-color: var(--color-stamp-red);
   background-color: var(--surface-red-tint);
@@ -1145,11 +1120,6 @@
   align-self: end;
 }
 
-/* ==========================================================================
-   Native <dialog> ModalDialog & ConfirmDialog
-   (per modern-web-guidance: dialog, light-dismiss-a-dialog,
-    prevent-page-scroll-under-modal-dialog)
-   ========================================================================== */
 dialog.modal-dialog {
   width: min(560px, calc(100dvw - 24px));
   max-height: calc(100dvh - 32px);
@@ -1171,14 +1141,12 @@ dialog.modal-dialog--lg {
   width: min(760px, calc(100dvw - 24px));
 }
 
-/* MANDATORY: scope display to [open] so closed state is never overridden */
 dialog.modal-dialog[open] {
   display: flex;
   flex-direction: column;
   animation: dialog-fade var(--duration-dialog) var(--ease-standard);
 }
 
-/* MANDATORY: prevent underlying page scroll without mutating html/body overflow */
 dialog.modal-dialog:modal {
   overscroll-behavior: contain;
 }
@@ -1229,10 +1197,6 @@ dialog.modal-dialog::backdrop {
   background-color: var(--surface-mint-subtle);
 }
 
-/* ==========================================================================
-   Responsive Data Table (per modern-web-guidance: responsive-table)
-   Ruled lines only — NO zebra stripes, Hanken 600 sentence-case headers.
-   ========================================================================== */
 .data-table-wrapper {
   overflow: auto;
   max-inline-size: 100%;
@@ -1363,9 +1327,6 @@ dialog.modal-dialog::backdrop {
   }
 }
 
-/* ==========================================================================
-   Pagination, EmptyState, LoadingState
-   ========================================================================== */
 .pagination {
   display: flex;
   flex-wrap: wrap;
@@ -1461,7 +1422,6 @@ dialog.modal-dialog::backdrop {
   accent-color: var(--color-wall-teal);
 }
 
-/* Auth standalone page container (Login, Forgot, Reset) */
 .auth-page {
   min-height: 100dvh;
   display: grid;
@@ -1521,7 +1481,6 @@ dialog.modal-dialog::backdrop {
   font-size: var(--text-xs);
 }
 
-/* Password input with accessible visibility toggle */
 .password-input-wrap {
   position: relative;
   display: flex;
@@ -1533,7 +1492,6 @@ dialog.modal-dialog::backdrop {
   flex: 1 1 auto;
 }
 
-/* Live password strength checklist (placed above input per modern-web-guidance) */
 .password-rules {
   list-style: none;
   margin: 0 0 var(--space-1);
@@ -1559,7 +1517,6 @@ dialog.modal-dialog::backdrop {
   font-weight: 600;
 }
 
-/* Account two-column responsive layout */
 .account-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
@@ -1602,13 +1559,37 @@ dialog.modal-dialog::backdrop {
   gap: 4px;
 }
 
-/* Filter bar fields */
 .filter-field {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  flex: 1 1 170px;
-  min-width: 150px;
+  flex: 1 1 160px;
+  min-width: 145px;
+  max-width: 240px;
+}
+
+.filter-field--search {
+  flex: 2 1 240px;
+  max-width: 380px;
+}
+
+.filter-search-group {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.filter-search-group .form-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+@media (max-width: 640px) {
+  .filter-field,
+  .filter-field--search {
+    flex: 1 1 100%;
+    max-width: none;
+  }
 }
 
 .filter-field label {
@@ -1617,7 +1598,6 @@ dialog.modal-dialog::backdrop {
   color: var(--color-muted-ink);
 }
 
-/* Audit trail detail diff view */
 .audit-meta-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -1666,7 +1646,6 @@ dialog.modal-dialog::backdrop {
   gap: 6px;
 }
 
-/* Plain-text ledger summary line & view switcher */
 .ledger-toolbar-row {
   display: flex;
   flex-wrap: wrap;
@@ -1717,7 +1696,6 @@ dialog.modal-dialog::backdrop {
   color: var(--color-paper);
 }
 
-/* Rooms Key Tag Grid (flat ledger cards separated by ruled lines, zero hover lift) */
 .key-tag-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
@@ -1783,7 +1761,6 @@ dialog.modal-dialog::backdrop {
   margin-block-start: auto;
 }
 
-/* Room detail occupants list */
 .occupant-list {
   list-style: none;
   margin: 0;
@@ -1806,7 +1783,6 @@ dialog.modal-dialog::backdrop {
   border-block-end: none;
 }
 
-/* Transfer room visual preview */
 .transfer-preview {
   display: flex;
   flex-wrap: wrap;
@@ -1825,7 +1801,6 @@ dialog.modal-dialog::backdrop {
   }
 }
 
-/* Visitor log quick filter toggle pills */
 .filter-chips-row {
   display: flex;
   flex-wrap: wrap;
@@ -1865,7 +1840,6 @@ dialog.modal-dialog::backdrop {
   color: var(--color-paper);
 }
 
-/* Returning visitor autocomplete list */
 .autocomplete-wrap {
   position: relative;
 }
@@ -1906,7 +1880,6 @@ dialog.modal-dialog::backdrop {
   background-color: var(--color-ledger-mint);
 }
 
-/* Full-width stamp-red DENIED panel & brass WARNING panel for visitor check-in */
 .visitor-denied-panel {
   width: 100%;
   padding: var(--space-4);
@@ -1949,7 +1922,6 @@ dialog.modal-dialog::backdrop {
   font-size: var(--text-xs);
 }
 
-/* Checkbox & radio groups */
 .checkbox-field {
   display: inline-flex;
   align-items: center;
@@ -2012,10 +1984,6 @@ dialog.modal-dialog::backdrop {
   }
 }
 
-/* ==========================================================================
-   Dashboard — "Today at Rizwill" Two-Column Ledger Layout
-   NO big-number stat cards, NO gradients, NO hover lifts.
-   ========================================================================== */
 .dashboard-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
@@ -2165,7 +2133,6 @@ dialog.modal-dialog::backdrop {
   transform: rotate(-28deg);
 }
 
-/* Single horizontal income bar (solid wall teal on paper track, NO gradients) */
 .income-panel {
   padding: var(--space-3);
   background-color: var(--surface-mint-subtle);
@@ -2216,7 +2183,6 @@ dialog.modal-dialog::backdrop {
   color: var(--color-muted-ink);
 }
 
-/* Prioritized Action List (tappable rows separated by faint ruled lines) */
 .action-list {
   list-style: none;
   margin: 0;
@@ -2337,9 +2303,6 @@ dialog.modal-dialog::backdrop {
   }
 }
 
-/* ==========================================================================
-   Desktop Workspace Optimization & Settings Grid
-   ========================================================================== */
 @media (min-width: 1024px) {
   .app-sheet,
   .ledger-sheet {
@@ -2356,7 +2319,6 @@ dialog.modal-dialog::backdrop {
   align-items: start;
 }
 
-/* Reusable ledger layout utilities */
 .stack-xs {
   display: flex;
   flex-direction: column;
@@ -2421,7 +2383,6 @@ dialog.modal-dialog::backdrop {
   margin-block-start: var(--space-4);
 }
 
-/* Shared payment method & reference verification styles (used by RecordPaymentModal & money pages) */
 .payment-method-grid {
   display: grid;
   grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1.55fr);
