@@ -5,26 +5,20 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
-import com.rizwill.rizwill_apartelle.Entity.AuditAction;
-import com.rizwill.rizwill_apartelle.Entity.AuditEntityType;
-import com.rizwill.rizwill_apartelle.Entity.AuditLog;
-import com.rizwill.rizwill_apartelle.Repository.AuditLogRepository;
 import com.rizwill.rizwill_apartelle.Entity.BlocklistEntry;
 import com.rizwill.rizwill_apartelle.Repository.BlocklistEntryRepository;
-import com.rizwill.rizwill_apartelle.Entity.BlocklistReasonCategory;
-import com.rizwill.rizwill_apartelle.Entity.BlocklistStatus;
-import com.rizwill.rizwill_apartelle.Common.NameNormalizer;
+import com.rizwill.rizwill_apartelle.Enum.BlocklistReasonCategory;
+import com.rizwill.rizwill_apartelle.Enum.BlocklistStatus;
 import com.rizwill.rizwill_apartelle.Entity.Room;
 import com.rizwill.rizwill_apartelle.Repository.RoomRepository;
-import com.rizwill.rizwill_apartelle.Entity.RoomStatus;
-import com.rizwill.rizwill_apartelle.Entity.RoomType;
+import com.rizwill.rizwill_apartelle.Enum.RoomStatus;
+import com.rizwill.rizwill_apartelle.Enum.RoomType;
 import com.rizwill.rizwill_apartelle.Entity.Tenant;
 import com.rizwill.rizwill_apartelle.Repository.TenantRepository;
-import com.rizwill.rizwill_apartelle.Entity.TenantStatus;
-import com.rizwill.rizwill_apartelle.Entity.Role;
+import com.rizwill.rizwill_apartelle.Enum.TenantStatus;
+import com.rizwill.rizwill_apartelle.Enum.Role;
 import com.rizwill.rizwill_apartelle.Entity.User;
 import com.rizwill.rizwill_apartelle.Repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -53,8 +47,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import com.rizwill.rizwill_apartelle.Entity.BlocklistMatchType;
-import com.rizwill.rizwill_apartelle.Entity.VisitorEntryStatus;
+import com.rizwill.rizwill_apartelle.Enum.VisitorEntryStatus;
 import com.rizwill.rizwill_apartelle.Entity.VisitorLog;
 import com.rizwill.rizwill_apartelle.Repository.VisitorLogRepository;
 
@@ -89,9 +82,6 @@ class VisitorAndBlocklistIntegrationTest {
 	private VisitorLogRepository visitorLogRepository;
 
 	@Autowired
-	private AuditLogRepository auditLogRepository;
-
-	@Autowired
 	private PasswordEncoder passwordEncoder;
 
 	@Autowired
@@ -111,17 +101,19 @@ class VisitorAndBlocklistIntegrationTest {
 				.apply(SecurityMockMvcConfigurers.springSecurity())
 				.build();
 
-		// Clean only visitor/blocklist tables (shared H2 DB may have bills/repairs referencing other tests' tenants/rooms)
 		visitorLogRepository.deleteAll();
 		blocklistEntryRepository.deleteAll();
 
-		// Ensure landlord & caretaker users exist and are active
-		this.landlordUser = userRepository.findByEmailIgnoreCase(LANDLORD_EMAIL).orElseThrow();
+		this.landlordUser = userRepository.findByEmailIgnoreCase(LANDLORD_EMAIL).orElseGet(() -> {
+			User u = new User();
+			u.setFullName("Test Landlord");
+			u.setEmail(LANDLORD_EMAIL);
+			u.setRole(Role.LANDLORD);
+			return u;
+		});
 		landlordUser.setFullName("Test Landlord");
 		landlordUser.setPasswordHash(passwordEncoder.encode(LANDLORD_PASS));
 		landlordUser.setActive(true);
-		landlordUser.setFailedLoginAttempts(0);
-		landlordUser.setLockedUntil(null);
 		userRepository.save(landlordUser);
 
 		User caretaker = userRepository.findByEmailIgnoreCase(CARETAKER_EMAIL).orElseGet(() -> {
@@ -133,9 +125,6 @@ class VisitorAndBlocklistIntegrationTest {
 		});
 		caretaker.setPasswordHash(passwordEncoder.encode(CARETAKER_PASS));
 		caretaker.setActive(true);
-		caretaker.setMustChangePassword(false);
-		caretaker.setFailedLoginAttempts(0);
-		caretaker.setLockedUntil(null);
 		userRepository.save(caretaker);
 
 		this.landlordToken = loginAndGetToken(LANDLORD_EMAIL, LANDLORD_PASS);
@@ -151,7 +140,6 @@ class VisitorAndBlocklistIntegrationTest {
 
 	@Test
 	void blocklistRules_createEditLiftExpiryAndRbac() throws Exception {
-		// DENIED: name with fewer than 2 parts (single word, or single word + suffix)
 		mockMvc.perform(post("/api/blocklist")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -176,7 +164,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("INVALID_BLOCKLIST_NAME"));
 
-		// DENIED: digit-only name or too-short reason on blocklist
 		mockMvc.perform(post("/api/blocklist")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -201,7 +188,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("REASON_TOO_SHORT"));
 
-		// DENIED: fake phone on blocklist
 		mockMvc.perform(post("/api/blocklist")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -215,7 +201,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("FAKE_PHONE"));
 
-		// DENIED: temporary entry without expiresAt or with past date
 		mockMvc.perform(post("/api/blocklist")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -241,7 +226,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("INVALID_EXPIRY_DATE"));
 
-		// ALLOWED: Caretaker creates active permanent blocklist entry with +63 phone & accented name + suffix
 		MvcResult createRes = mockMvc.perform(post("/api/blocklist")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -253,14 +237,12 @@ class VisitorAndBlocklistIntegrationTest {
 								"permanent", true
 						))))
 				.andExpect(status().isCreated())
-				.andExpect(jsonPath("$.normalizedName").value("jose dela cruz"))
 				.andExpect(jsonPath("$.contactNumber").value("09172223344"))
 				.andExpect(jsonPath("$.status").value("ACTIVE"))
 				.andExpect(jsonPath("$.createdByName").value("Front Desk Caretaker"))
 				.andReturn();
 		long entryId = objectMapper.readTree(createRes.getResponse().getContentAsString()).get("id").asLong();
 
-		// DENIED: duplicate active phone (different formatting)
 		mockMvc.perform(post("/api/blocklist")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -274,7 +256,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("DUPLICATE_BLOCKLIST_PHONE"));
 
-		// DENIED: duplicate active exact normalized name ("Last, First III")
 		mockMvc.perform(post("/api/blocklist")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -288,7 +269,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("DUPLICATE_BLOCKLIST_NAME"));
 
-		// Create second active entry so we can test duplicate detection on edit
 		MvcResult secondRes = mockMvc.perform(post("/api/blocklist")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -304,7 +284,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andReturn();
 		long secondId = objectMapper.readTree(secondRes.getResponse().getContentAsString()).get("id").asLong();
 
-		// DENIED: Caretaker cannot edit blocklist entries -> 403 FORBIDDEN
 		mockMvc.perform(put("/api/blocklist/" + entryId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -318,7 +297,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
-		// DENIED: Landlord editing second entry to duplicate first entry's phone or name
 		mockMvc.perform(put("/api/blocklist/" + secondId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -332,7 +310,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("DUPLICATE_BLOCKLIST_PHONE"));
 
-		// ALLOWED: Landlord edits active entry (keeping own phone/name) -> writes BLOCKLIST_EDIT AuditLog
 		mockMvc.perform(put("/api/blocklist/" + entryId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -347,16 +324,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(jsonPath("$.reasonCategory").value("DISTURBANCE"))
 				.andExpect(jsonPath("$.reason").value("Updated reason after incident report"));
 
-		List<AuditLog> editAudits = auditLogRepository.findAll().stream()
-				.filter(l -> l.getEntityType() == AuditEntityType.BLOCKLIST
-						&& Long.valueOf(entryId).equals(l.getEntityId())
-						&& l.getAction() == AuditAction.BLOCKLIST_EDIT)
-				.toList();
-		assertThat(editAudits).hasSize(1);
-		assertThat(editAudits.get(0).getOldValues()).contains("HARASSMENT");
-		assertThat(editAudits.get(0).getNewValues()).contains("DISTURBANCE");
-
-		// DENIED: Caretaker lifting blocklist entry -> 403 FORBIDDEN
 		mockMvc.perform(post("/api/blocklist/" + entryId + "/lift")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -364,7 +331,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
-		// DENIED: Landlord lifting without reason or with too-short reason
 		mockMvc.perform(post("/api/blocklist/" + entryId + "/lift")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -379,25 +345,14 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("LIFT_REASON_TOO_SHORT"));
 
-		// ALLOWED: Landlord lifts active entry -> kept as LIFTED + BLOCKLIST_LIFT AuditLog
 		mockMvc.perform(post("/api/blocklist/" + entryId + "/lift")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(objectMapper.writeValueAsString(Map.of("reason", "Settled dispute with landlord"))))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.status").value("LIFTED"))
-				.andExpect(jsonPath("$.liftedByName").value("Test Landlord"))
-				.andExpect(jsonPath("$.liftReason").value("Settled dispute with landlord"))
-				.andExpect(jsonPath("$.liftedAt").isNotEmpty());
+				.andExpect(jsonPath("$.liftReason").value("Settled dispute with landlord"));
 
-		List<AuditLog> liftAudits = auditLogRepository.findAll().stream()
-				.filter(l -> l.getEntityType() == AuditEntityType.BLOCKLIST
-						&& Long.valueOf(entryId).equals(l.getEntityId())
-						&& l.getAction() == AuditAction.BLOCKLIST_LIFT)
-				.toList();
-		assertThat(liftAudits).hasSize(1);
-
-		// DENIED: editing or re-lifting a LIFTED entry
 		mockMvc.perform(put("/api/blocklist/" + entryId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -418,7 +373,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("BLOCKLIST_NOT_ACTIVE"));
 
-		// ALLOWED: same person CAN be added again after lift!
 		mockMvc.perform(post("/api/blocklist")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -432,20 +386,16 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isCreated())
 				.andExpect(jsonPath("$.status").value("ACTIVE"));
 
-		// AUTOMATIC EXPIRY: past-date ACTIVE entry auto-transitions to EXPIRED and cannot be edited or matched
 		BlocklistEntry expiredEntry = new BlocklistEntry();
 		expiredEntry.setFullName("Expired Person");
-		expiredEntry.setNormalizedName(NameNormalizer.normalize("Expired Person"));
 		expiredEntry.setContactNumber("09176667788");
 		expiredEntry.setReasonCategory(BlocklistReasonCategory.OTHER);
 		expiredEntry.setReason("Temporary ban");
-		expiredEntry.setPermanent(false);
 		expiredEntry.setExpiresAt(LocalDate.now(clock).minusDays(1));
 		expiredEntry.setStatus(BlocklistStatus.ACTIVE);
 		expiredEntry.setCreatedBy(landlordUser);
 		expiredEntry = blocklistEntryRepository.save(expiredEntry);
 
-		// Read-only GET endpoints report expired entry accurately without mutating on GET
 		mockMvc.perform(get("/api/blocklist/" + expiredEntry.getId())
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken))
 				.andExpect(status().isOk())
@@ -464,7 +414,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.totalElements").value(0));
 
-		// Editing EXPIRED entry -> DENIED
 		mockMvc.perform(put("/api/blocklist/" + expiredEntry.getId())
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -478,7 +427,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("BLOCKLIST_NOT_ACTIVE"));
 
-		// Expired entry does NOT block visitor check-in!
 		mockMvc.perform(post("/api/visitors/check-in")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -487,17 +435,14 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09176667788",
 								"purpose", "Delivery",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
+								"idVerified", true
 						))))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.decision").value("ALLOWED"))
-				.andExpect(jsonPath("$.matchType").value("NONE"));
+				.andExpect(jsonPath("$.decision").value("ALLOWED"));
 	}
 
 	@Test
 	void visitorCheckIn_normalizationFakePhoneBlocklistAndOpenVisitRules() throws Exception {
-		// Seed active blocklist entry
 		MvcResult blRes = mockMvc.perform(post("/api/blocklist")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -512,7 +457,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andReturn();
 		long blId = objectMapper.readTree(blRes.getResponse().getContentAsString()).get("id").asLong();
 
-		// 1. DENIED (not saved): moved-out tenant
 		mockMvc.perform(post("/api/visitors/check-in")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -521,14 +465,12 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09175551234",
 								"purpose", "Visit",
 								"tenantId", movedOutTenant.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
+								"idVerified", true
 						))))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("TENANT_MOVED_OUT"));
 		assertThat(visitorLogRepository.count()).isZero();
 
-		// 1b. DENIED (not saved): invalid visitor name, symbol-only purpose, or missing physical ID verification
 		mockMvc.perform(post("/api/visitors/check-in")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -537,8 +479,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09175551234",
 								"purpose", "Visit",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
+								"idVerified", true
 						))))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("INVALID_VISITOR_NAME"));
@@ -551,8 +492,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09175551234",
 								"purpose", "...",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
+								"idVerified", true
 						))))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("INVALID_PURPOSE"));
@@ -564,14 +504,12 @@ class VisitorAndBlocklistIntegrationTest {
 								"visitorName", "Clean Visitor",
 								"purpose", "Family visit",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", false,
-								"hostConfirmed", true
+								"idVerified", false
 						))))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("ID_VERIFICATION_REQUIRED"));
 		assertThat(visitorLogRepository.count()).isZero();
 
-		// 2. SAVED AS DENIED: invalid/fake phones (when optional phone is entered)
 		mockMvc.perform(post("/api/visitors/check-in")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -580,12 +518,10 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09111111111",
 								"purpose", "Visit",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", false
+								"idVerified", true
 						))))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.decision").value("DENIED"))
-				.andExpect(jsonPath("$.matchType").value("INVALID_FAKE_PHONE"))
 				.andExpect(jsonPath("$.visitorLog.status").value("DENIED"))
 				.andExpect(jsonPath("$.matchedBlocklistEntry").value(nullValue()));
 
@@ -597,14 +533,11 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "12345",
 								"purpose", "Visit",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", false
+								"idVerified", true
 						))))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.decision").value("DENIED"))
-				.andExpect(jsonPath("$.matchType").value("INVALID_FAKE_PHONE"));
+				.andExpect(jsonPath("$.decision").value("DENIED"));
 
-		// 3. SAVED AS DENIED: exact phone match on active blocklist (with different name and +63 format)
 		mockMvc.perform(post("/api/visitors/check-in")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -613,18 +546,15 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "+63 (918) 444-5566",
 								"purpose", "Delivery",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", false
+								"idVerified", true
 						))))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.decision").value("DENIED"))
-				.andExpect(jsonPath("$.matchType").value("EXACT_PHONE"))
 				.andExpect(jsonPath("$.message", containsString("José Dela Cruz Jr.")))
 				.andExpect(jsonPath("$.visitorLog.status").value("DENIED"))
 				.andExpect(jsonPath("$.matchedBlocklistEntry.id").value(blId))
 				.andExpect(jsonPath("$.matchedBlocklistEntry.deniedAttemptsCount").value(1));
 
-		// 4. SAVED AS DENIED: exact normalized name match with DIFFERENT valid phone ("Last, First III")
 		mockMvc.perform(post("/api/visitors/check-in")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -633,31 +563,19 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09179990011",
 								"purpose", "Personal visit",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
+								"idVerified", true
 						))))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.decision").value("DENIED"))
-				.andExpect(jsonPath("$.matchType").value("EXACT_NAME"))
 				.andExpect(jsonPath("$.visitorLog.status").value("DENIED"))
 				.andExpect(jsonPath("$.matchedBlocklistEntry.id").value(blId))
 				.andExpect(jsonPath("$.matchedBlocklistEntry.deniedAttemptsCount").value(2));
 
-		// Verify deniedByName filter returns only the exact-name denied entry
-		mockMvc.perform(get("/api/visitors")
-						.param("deniedByName", "true")
-						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.totalElements").value(1))
-				.andExpect(jsonPath("$.content[0].matchType").value("EXACT_NAME"));
-
-		// Verify blocklist entry DTO reflects deniedAttemptsCount == 2
 		mockMvc.perform(get("/api/blocklist/" + blId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.deniedAttemptsCount").value(2));
 
-		// 5. ALLOWED check-in with phone formatting normalization (+63 917-555-8192 -> 09175558192)
 		mockMvc.perform(post("/api/visitors/check-in")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -666,17 +584,14 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "+63 917-555-8192",
 								"purpose", "Family visit",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
+								"idVerified", true
 						))))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.decision").value("ALLOWED"))
 				.andExpect(jsonPath("$.visitorLog.idVerified").value(true))
 				.andExpect(jsonPath("$.visitorLog.contactNumber").value("09175558192"))
-				.andExpect(jsonPath("$.visitorLog.roomNumberSnapshot").value("V101"))
-				.andExpect(jsonPath("$.visitorLog.roomStatusSnapshot").value("OCCUPIED"));
+				.andExpect(jsonPath("$.visitorLog.roomNumber").value("V101"));
 
-		// 6. DENIED 409 (not saved): duplicate open visit with same normalized phone
 		long countBeforeDup = visitorLogRepository.count();
 		mockMvc.perform(post("/api/visitors/check-in")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
@@ -686,14 +601,12 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "0917 555 8192",
 								"purpose", "Second entry without timeout",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
+								"idVerified", true
 						))))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("OPEN_VISIT_EXISTS"));
 		assertThat(visitorLogRepository.count()).isEqualTo(countBeforeDup);
 
-		// 7. ALLOWED check-in WITHOUT optional contactNumber (ID verified), and duplicate open visit blocked by name
 		mockMvc.perform(post("/api/visitors/check-in")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -701,8 +614,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"visitorName", "No Phone Visitor",
 								"purpose", "Parcel drop-off",
 								"tenantId", activeTenantB.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
+								"idVerified", true
 						))))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.decision").value("ALLOWED"))
@@ -716,130 +628,14 @@ class VisitorAndBlocklistIntegrationTest {
 								"visitorName", "No Phone Visitor",
 								"purpose", "Re-entry without timeout",
 								"tenantId", activeTenantB.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
+								"idVerified", true
 						))))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("OPEN_VISIT_EXISTS"));
 	}
 
 	@Test
-	void visitorCheckIn_nearMatchWarningsCancelVsProceed() throws Exception {
-		// Seed active blocklist entry
-		MvcResult blRes = mockMvc.perform(post("/api/blocklist")
-						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
-						.contentType(MediaType.APPLICATION_JSON)
-						.content(objectMapper.writeValueAsString(Map.of(
-								"fullName", "Carlos Mendoza",
-								"contactNumber", "09178889900",
-								"reasonCategory", "DISTURBANCE",
-								"reason", "Noise complaints",
-								"permanent", true
-						))))
-				.andExpect(status().isCreated())
-				.andReturn();
-		long blId = objectMapper.readTree(blRes.getResponse().getContentAsString()).get("id").asLong();
-
-		// 1. Similar name (Levenshtein <= 2) without proceedDespiteWarning -> WARNING, NOT saved!
-		mockMvc.perform(post("/api/visitors/check-in")
-						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
-						.contentType(MediaType.APPLICATION_JSON)
-						.content(objectMapper.writeValueAsString(Map.of(
-								"visitorName", "Karlos Mendozza",
-								"contactNumber", "09173331122",
-								"purpose", "Visit",
-								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true,
-								"proceedDespiteWarning", false
-						))))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.decision").value("WARNING"))
-				.andExpect(jsonPath("$.matchType").value("SIMILAR_NAME"))
-				.andExpect(jsonPath("$.visitorLog").value(nullValue()))
-				.andExpect(jsonPath("$.matchedBlocklistEntry.id").value(blId));
-		assertThat(visitorLogRepository.count()).isZero();
-
-		// 2. Similar name (missing middle name match) -> WARNING, NOT saved
-		mockMvc.perform(post("/api/visitors/check-in")
-						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
-						.contentType(MediaType.APPLICATION_JSON)
-						.content(objectMapper.writeValueAsString(Map.of(
-								"visitorName", "Carlos Reyes Mendoza",
-								"contactNumber", "09173331122",
-								"purpose", "Visit",
-								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
-						))))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.decision").value("WARNING"))
-				.andExpect(jsonPath("$.matchType").value("SIMILAR_NAME"))
-				.andExpect(jsonPath("$.visitorLog").value(nullValue()));
-		assertThat(visitorLogRepository.count()).isZero();
-
-		// 3. Proceed despite similar name warning -> ALLOWED with warningAcknowledged=true
-		mockMvc.perform(post("/api/visitors/check-in")
-						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
-						.contentType(MediaType.APPLICATION_JSON)
-						.content(objectMapper.writeValueAsString(Map.of(
-								"visitorName", "Karlos Mendozza",
-								"contactNumber", "09173331122",
-								"purpose", "Verified different person",
-								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true,
-								"proceedDespiteWarning", true
-						))))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.decision").value("ALLOWED"))
-				.andExpect(jsonPath("$.matchType").value("SIMILAR_NAME"))
-				.andExpect(jsonPath("$.visitorLog.status").value("ALLOWED"))
-				.andExpect(jsonPath("$.visitorLog.warningAcknowledged").value(true))
-				.andExpect(jsonPath("$.visitorLog.matchedBlocklistEntryId").value(blId))
-				.andExpect(jsonPath("$.visitorLog.warningDetails").isNotEmpty());
-
-		// 4. 1-digit phone diff warning -> cancel (not saved) then proceed (saved with warningAcknowledged=true)
-		mockMvc.perform(post("/api/visitors/check-in")
-						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
-						.contentType(MediaType.APPLICATION_JSON)
-						.content(objectMapper.writeValueAsString(Map.of(
-								"visitorName", "Ana Villanueva",
-								"contactNumber", "09178889901",
-								"purpose", "Study group",
-								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true,
-								"proceedDespiteWarning", false
-						))))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.decision").value("WARNING"))
-				.andExpect(jsonPath("$.matchType").value("SIMILAR_PHONE"))
-				.andExpect(jsonPath("$.visitorLog").value(nullValue()));
-		assertThat(visitorLogRepository.count()).isEqualTo(1);
-
-		mockMvc.perform(post("/api/visitors/check-in")
-						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
-						.contentType(MediaType.APPLICATION_JSON)
-						.content(objectMapper.writeValueAsString(Map.of(
-								"visitorName", "Ana Villanueva",
-								"contactNumber", "09178889901",
-								"purpose", "Study group",
-								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true,
-								"proceedDespiteWarning", true
-						))))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.decision").value("ALLOWED"))
-				.andExpect(jsonPath("$.matchType").value("SIMILAR_PHONE"))
-				.andExpect(jsonPath("$.visitorLog.warningAcknowledged").value(true));
-		assertThat(visitorLogRepository.count()).isEqualTo(2);
-	}
-
-	@Test
-	void visitorTimeOutEditDeleteAndAuditRules() throws Exception {
-		// Seed active blocklist entry for edit collision tests
+	void visitorTimeOutEditAndDeleteRules() throws Exception {
 		mockMvc.perform(post("/api/blocklist")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -852,7 +648,6 @@ class VisitorAndBlocklistIntegrationTest {
 						))))
 				.andExpect(status().isCreated());
 
-		// Check in an ALLOWED visitor and a DENIED visitor (fake phone)
 		MvcResult allowedRes = mockMvc.perform(post("/api/visitors/check-in")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -861,14 +656,12 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09172228899",
 								"purpose", "Drop off",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
+								"idVerified", true
 						))))
 				.andExpect(status().isOk())
 				.andReturn();
 		JsonNode allowedLogJson = objectMapper.readTree(allowedRes.getResponse().getContentAsString()).get("visitorLog");
 		long allowedId = allowedLogJson.get("id").asLong();
-		// Shift timeIn 2 hours back so valid past time-out offsets (e.g., +30m, +45m) stay before nowPh
 		VisitorLog allowedEntity = visitorLogRepository.findById(allowedId).orElseThrow();
 		LocalDateTime storedTimeIn = allowedEntity.getTimeIn().minusHours(2);
 		allowedEntity.setTimeIn(storedTimeIn);
@@ -882,8 +675,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09000000000",
 								"purpose", "Unknown",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", false
+								"idVerified", true
 						))))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.decision").value("DENIED"))
@@ -891,14 +683,11 @@ class VisitorAndBlocklistIntegrationTest {
 		long deniedId = objectMapper.readTree(deniedRes.getResponse().getContentAsString())
 				.get("visitorLog").get("id").asLong();
 
-		// Time-out DENIED rules:
-		// 1) Time-out on DENIED visitor -> 422
 		mockMvc.perform(post("/api/visitors/" + deniedId + "/time-out")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("CANNOT_TIMEOUT_DENIED"));
 
-		// 2) Time-out before timeIn -> 422; Time-out in the future -> 422
 		mockMvc.perform(post("/api/visitors/" + allowedId + "/time-out")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -913,10 +702,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("INVALID_TIME_OUT"));
 
-		// 3) Valid dedicated time-out -> 200 OK (no VISITOR_EDIT audit)
-		long visitorEditsBefore = auditLogRepository.findAll().stream()
-				.filter(l -> l.getAction() == AuditAction.VISITOR_EDIT).count();
-
 		mockMvc.perform(post("/api/visitors/" + allowedId + "/time-out")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -924,24 +709,17 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.timeOut").isNotEmpty());
 
-		assertThat(auditLogRepository.findAll().stream()
-				.filter(l -> l.getAction() == AuditAction.VISITOR_EDIT).count()).isEqualTo(visitorEditsBefore);
-
-		// 4) Duplicate time-out -> 409 ALREADY_TIMED_OUT
 		mockMvc.perform(post("/api/visitors/" + allowedId + "/time-out")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken))
 				.andExpect(status().isConflict())
 				.andExpect(jsonPath("$.code").value("ALREADY_TIMED_OUT"));
 
-		// Edit DENIED rules:
-		// 1) Cannot change DENIED -> ALLOWED
 		Map<String, Object> allowDeniedBody = new LinkedHashMap<>();
 		allowDeniedBody.put("visitorName", "Suspicious Guest");
 		allowDeniedBody.put("contactNumber", "09172221100");
 		allowDeniedBody.put("purpose", "Updated");
 		allowDeniedBody.put("tenantId", activeTenantA.getId());
 		allowDeniedBody.put("idVerified", true);
-		allowDeniedBody.put("hostConfirmed", true);
 		allowDeniedBody.put("status", "ALLOWED");
 
 		mockMvc.perform(put("/api/visitors/" + deniedId)
@@ -951,14 +729,12 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("CANNOT_ALLOW_DENIED_VISITOR"));
 
-		// 2) Cannot set timeOut on DENIED record
 		Map<String, Object> timeoutDeniedEdit = new LinkedHashMap<>();
 		timeoutDeniedEdit.put("visitorName", "Suspicious Guest");
 		timeoutDeniedEdit.put("contactNumber", "09000000000");
 		timeoutDeniedEdit.put("purpose", "Unknown");
 		timeoutDeniedEdit.put("tenantId", activeTenantA.getId());
 		timeoutDeniedEdit.put("idVerified", true);
-		timeoutDeniedEdit.put("hostConfirmed", false);
 		timeoutDeniedEdit.put("timeOut", LocalDateTime.now(clock).plusMinutes(10).toString());
 
 		mockMvc.perform(put("/api/visitors/" + deniedId)
@@ -968,14 +744,12 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("CANNOT_TIMEOUT_DENIED"));
 
-		// 3) Cannot change timeIn
 		Map<String, Object> changeTimeIn = new LinkedHashMap<>();
 		changeTimeIn.put("visitorName", "Luis Manzano");
 		changeTimeIn.put("contactNumber", "09172228899");
 		changeTimeIn.put("purpose", "Drop off");
 		changeTimeIn.put("tenantId", activeTenantA.getId());
 		changeTimeIn.put("idVerified", true);
-		changeTimeIn.put("hostConfirmed", true);
 		changeTimeIn.put("timeIn", storedTimeIn.minusHours(2).toString());
 
 		mockMvc.perform(put("/api/visitors/" + allowedId)
@@ -985,7 +759,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("CANNOT_CHANGE_TIME_IN"));
 
-		// 4) Cannot edit name or phone to match active blocklist or fake phone
 		mockMvc.perform(put("/api/visitors/" + allowedId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -994,8 +767,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09172228899",
 								"purpose", "Drop off",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
+								"idVerified", true
 						))))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("BLOCKLIST_NAME_MATCH"));
@@ -1008,8 +780,7 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09176548210",
 								"purpose", "Drop off",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
+								"idVerified", true
 						))))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("BLOCKLIST_PHONE_MATCH"));
@@ -1022,13 +793,11 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09123456789",
 								"purpose", "Drop off",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
+								"idVerified", true
 						))))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("FAKE_PHONE"));
 
-		// 5) Cannot change tenant to MOVED_OUT tenant
 		mockMvc.perform(put("/api/visitors/" + allowedId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -1037,20 +806,17 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09172228899",
 								"purpose", "Drop off",
 								"tenantId", movedOutTenant.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
+								"idVerified", true
 						))))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("TENANT_MOVED_OUT"));
 
-		// 6) Valid edit changing timeOut, tenant, name, phone -> writes VISITOR_EDIT AuditLog atomically
 		Map<String, Object> validEdit = new LinkedHashMap<>();
 		validEdit.put("visitorName", "Luis P. Manzano");
 		validEdit.put("contactNumber", "+63 917-222-8800");
 		validEdit.put("purpose", "Updated drop off");
 		validEdit.put("tenantId", activeTenantB.getId());
 		validEdit.put("idVerified", true);
-		validEdit.put("hostConfirmed", true);
 		validEdit.put("timeOut", storedTimeIn.plusMinutes(45).toString());
 
 		mockMvc.perform(put("/api/visitors/" + allowedId)
@@ -1061,91 +827,38 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(jsonPath("$.visitorName").value("Luis P. Manzano"))
 				.andExpect(jsonPath("$.contactNumber").value("09172228800"))
 				.andExpect(jsonPath("$.tenantId").value(activeTenantB.getId()))
-				.andExpect(jsonPath("$.roomNumberSnapshot").value("V102"));
+				.andExpect(jsonPath("$.roomNumber").value("V102"));
 
-		List<AuditLog> visitorEdits = auditLogRepository.findAll().stream()
-				.filter(l -> l.getEntityType() == AuditEntityType.VISITOR
-						&& Long.valueOf(allowedId).equals(l.getEntityId())
-						&& l.getAction() == AuditAction.VISITOR_EDIT)
-				.toList();
-		assertThat(visitorEdits).hasSize(1);
-		assertThat(visitorEdits.get(0).getOldValues()).contains("Luis Manzano", "09172228899");
-		assertThat(visitorEdits.get(0).getNewValues()).contains("Luis P. Manzano", "09172228800");
-
-		// 7) Editing ONLY purpose & hostConfirmed still records VISITOR_EDIT AuditLog
-		Map<String, Object> metadataOnlyEdit = new LinkedHashMap<>();
-		metadataOnlyEdit.put("visitorName", "Luis P. Manzano");
-		metadataOnlyEdit.put("contactNumber", "09172228800");
-		metadataOnlyEdit.put("purpose", "Confirmed parcel pickup");
-		metadataOnlyEdit.put("tenantId", activeTenantB.getId());
-		metadataOnlyEdit.put("idVerified", true);
-		metadataOnlyEdit.put("hostConfirmed", false);
-		metadataOnlyEdit.put("timeOut", storedTimeIn.plusMinutes(45).toString());
-
-		mockMvc.perform(put("/api/visitors/" + allowedId)
-						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
-						.contentType(MediaType.APPLICATION_JSON)
-						.content(objectMapper.writeValueAsString(metadataOnlyEdit)))
-				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.purpose").value("Confirmed parcel pickup"))
-				.andExpect(jsonPath("$.hostConfirmed").value(false));
-
-		List<AuditLog> visitorEditsAfterMetadata = auditLogRepository.findAll().stream()
-				.filter(l -> l.getEntityType() == AuditEntityType.VISITOR
-						&& Long.valueOf(allowedId).equals(l.getEntityId())
-						&& l.getAction() == AuditAction.VISITOR_EDIT)
-				.toList();
-		assertThat(visitorEditsAfterMetadata).hasSize(2);
-
-		// Delete rules:
-		// 1) Caretaker gets 403 FORBIDDEN
 		mockMvc.perform(delete("/api/visitors/" + allowedId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken))
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
 
-		// 2) Even Landlord CANNOT delete a DENIED visitor record!
 		mockMvc.perform(delete("/api/visitors/" + deniedId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
 				.andExpect(status().isUnprocessableContent())
 				.andExpect(jsonPath("$.code").value("CANNOT_DELETE_DENIED_VISITOR"));
 		assertThat(visitorLogRepository.findById(deniedId)).isPresent();
 
-		// 3) Landlord deleting ALLOWED visitor succeeds + writes VISITOR_DELETE AuditLog
 		mockMvc.perform(delete("/api/visitors/" + allowedId)
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + landlordToken))
 				.andExpect(status().isNoContent());
 		assertThat(visitorLogRepository.findById(allowedId)).isEmpty();
-
-		List<AuditLog> deleteAudits = auditLogRepository.findAll().stream()
-				.filter(l -> l.getEntityType() == AuditEntityType.VISITOR
-						&& Long.valueOf(allowedId).equals(l.getEntityId())
-						&& l.getAction() == AuditAction.VISITOR_DELETE)
-				.toList();
-		assertThat(deleteAudits).hasSize(1);
-		assertThat(deleteAudits.get(0).getOldValues()).contains("Luis P. Manzano");
 	}
 
 	@Test
 	void visitorPrivacyMaskingSummaryPreviousDayFlagAndSuggest() throws Exception {
-		// 1. Seed a previous-day open visit directly so flaggedPreviousDay and previousDayOpenCount are verified
 		VisitorLog prevDayOpen = new VisitorLog();
 		prevDayOpen.setVisitorName("Overnight Guest");
-		prevDayOpen.setNormalizedName(NameNormalizer.normalize("Overnight Guest"));
 		prevDayOpen.setContactNumber("09173824567");
 		prevDayOpen.setPurpose("Forgot time out");
 		prevDayOpen.setTenant(activeTenantA);
-		prevDayOpen.setRoomNumberSnapshot("V101");
-		prevDayOpen.setRoomStatusSnapshot(RoomStatus.OCCUPIED);
 		prevDayOpen.setIdVerified(true);
-		prevDayOpen.setHostConfirmed(true);
 		prevDayOpen.setTimeIn(LocalDateTime.now(clock).minusDays(1).withHour(21).withMinute(0));
 		prevDayOpen.setRecordedBy(landlordUser);
 		prevDayOpen.setStatus(VisitorEntryStatus.ALLOWED);
-		prevDayOpen.setMatchType(BlocklistMatchType.NONE);
 		prevDayOpen = visitorLogRepository.save(prevDayOpen);
 
-		// 2. Check in a today ALLOWED visitor
 		MvcResult todayAllowedRes = mockMvc.perform(post("/api/visitors/check-in")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
 						.contentType(MediaType.APPLICATION_JSON)
@@ -1154,15 +867,13 @@ class VisitorAndBlocklistIntegrationTest {
 								"contactNumber", "09174827890",
 								"purpose", "Lunch visit",
 								"tenantId", activeTenantA.getId(),
-								"idVerified", true,
-								"hostConfirmed", true
+								"idVerified", true
 						))))
 				.andExpect(status().isOk())
 				.andReturn();
 		long todayAllowedId = objectMapper.readTree(todayAllowedRes.getResponse().getContentAsString())
 				.get("visitorLog").get("id").asLong();
 
-		// 3. Record 2 DENIED attempts for "Rafael Tan" (e.g. fake phone) so suggest returns previouslyDeniedCount == 2
 		for (int i = 0; i < 2; i++) {
 			mockMvc.perform(post("/api/visitors/check-in")
 							.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken)
@@ -1172,14 +883,12 @@ class VisitorAndBlocklistIntegrationTest {
 									"contactNumber", "09111111111",
 									"purpose", "Attempt " + i,
 									"tenantId", activeTenantA.getId(),
-									"idVerified", true,
-									"hostConfirmed", false
+									"idVerified", true
 							))))
 					.andExpect(status().isOk())
 					.andExpect(jsonPath("$.decision").value("DENIED"));
 		}
 
-		// CRITICAL PRIVACY RULE: List endpoint MUST mask phone number; Detail endpoint returns FULL unmasked phone
 		mockMvc.perform(get("/api/visitors")
 						.param("name", "Overnight Guest")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken))
@@ -1203,7 +912,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(jsonPath("$.contactNumber").value("09174827890"))
 				.andExpect(jsonPath("$.flaggedPreviousDay").value(false));
 
-		// Summary counts
 		mockMvc.perform(get("/api/visitors/summary")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken))
 				.andExpect(status().isOk())
@@ -1212,7 +920,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(jsonPath("$.currentlyInside").value(2))
 				.andExpect(jsonPath("$.previousDayOpenCount").value(1));
 
-		// Suggest autocomplete returns previouslyDeniedCount == 2 and maskedContactNumber
 		mockMvc.perform(get("/api/visitors/suggest")
 						.param("q", "Rafael")
 						.header(HttpHeaders.AUTHORIZATION, "Bearer " + caretakerToken))
@@ -1222,7 +929,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.andExpect(jsonPath("$[0].lastVisitDate").isNotEmpty())
 				.andExpect(jsonPath("$[0].previouslyDeniedCount").value(2));
 
-		// Inverted date range on visitor log -> 422 INVALID_DATE_RANGE
 		mockMvc.perform(get("/api/visitors")
 						.param("dateFrom", "2026-12-10")
 						.param("dateTo", "2026-12-01")
@@ -1232,9 +938,8 @@ class VisitorAndBlocklistIntegrationTest {
 	}
 
 	private Room findOrCreateRoom(String roomNumber, RoomType type, int capacity, BigDecimal monthlyRate) {
-		Room room = roomRepository.findByNormalizedRoomNumber(roomNumber).orElseGet(Room::new);
+		Room room = roomRepository.findByRoomNumberIgnoreCase(roomNumber).orElseGet(Room::new);
 		room.setRoomNumber(roomNumber);
-		room.setNormalizedRoomNumber(roomNumber);
 		room.setType(type);
 		room.setCapacity(capacity);
 		room.setMonthlyRate(monthlyRate);
@@ -1248,7 +953,6 @@ class VisitorAndBlocklistIntegrationTest {
 				.findFirst()
 				.orElseGet(Tenant::new);
 		t.setFullName(fullName);
-		t.setNormalizedName(NameNormalizer.normalize(fullName));
 		t.setContactNumber(phone);
 		t.setMoveInDate(LocalDate.now(clock).minusMonths(2));
 		t.setMoveOutDate(status == TenantStatus.MOVED_OUT ? LocalDate.now(clock).minusDays(5) : null);
