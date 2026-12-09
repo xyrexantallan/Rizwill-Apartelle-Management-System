@@ -1,15 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Loader2 } from 'lucide-react';
-import { apiGet, buildQueryString } from '../api/client';
-import { FormField } from './FormField';
-import { validatePaymentReference } from '../pages/billingHelpers';
+import { apiGet, buildQueryString } from '../../../shared/api/client';
+import { FormField } from '../../../shared/components/FormField';
+import { validatePaymentReference } from '../utils/billingHelpers';
 
-/**
- * Payment reference number input with client-side PH GCash/Bank Transfer format
- * checks plus debounced live server duplicate verification via GET /api/payments/check-reference.
- * Follows modern-web-guidance (validate-input-after-interaction): defers format errors
- * until blur or submit, while immediately flagging duplicate references found in the ledger.
- */
 export function PaymentReferenceField({
     id,
     method,
@@ -97,7 +91,6 @@ export function PaymentReferenceField({
             return { checking: false, duplicate: false, valid: clientResult.valid, message: '' };
         }
         if (!activeServer) {
-            // Debounce window in progress
             return { checking: true, duplicate: false, valid: false, message: '' };
         }
         return {
@@ -119,7 +112,6 @@ export function PaymentReferenceField({
             ? activeServer.message
             : undefined;
 
-    // Show server duplicate/invalid immediately; defer client format errors until interaction/submit
     const displayError = error || serverError || (submitted || touched ? clientResult.error : undefined);
 
     const hintText =
@@ -140,37 +132,34 @@ export function PaymentReferenceField({
             hint={hintText}
             error={displayError}
         >
-            {(fieldProps) => (
-                <>
-                    <input
-                        {...fieldProps}
-                        type="text"
-                        inputMode="text"
-                        autoCorrect="off"
-                        autoCapitalize="characters"
-                        spellCheck={false}
-                        className="form-input tabular-nums"
-                        placeholder={placeholderText}
-                        value={compactValue}
-                        onChange={(e) => onChange(e.target.value.replace(/\s+/g, ''))}
-                        onBlur={onBlur}
-                        maxLength={120}
-                        disabled={disabled}
-                        required
-                    />
-                    {!displayError && requestKey && activeServer?.status === 'checking' && (
-                        <div className="ref-check-status ref-check-status--checking">
-                            <Loader2 size={14} aria-hidden="true" />
-                            <span>Checking reference number…</span>
-                        </div>
-                    )}
-                    {!displayError && requestKey && activeServer?.status === 'valid' && (
-                        <div className="ref-check-status ref-check-status--valid">
-                            <CheckCircle2 size={14} aria-hidden="true" />
-                            <span>{activeServer.message}</span>
-                        </div>
-                    )}
-                </>
+            <input
+                id={id}
+                type="text"
+                inputMode="text"
+                autoCorrect="off"
+                autoCapitalize="characters"
+                spellCheck={false}
+                className="form-input tabular-nums"
+                placeholder={placeholderText}
+                value={compactValue}
+                onChange={(e) => onChange(e.target.value.replace(/\s+/g, ''))}
+                onBlur={onBlur}
+                maxLength={120}
+                disabled={disabled}
+                required
+                aria-invalid={Boolean(displayError)}
+            />
+            {!displayError && requestKey && activeServer?.status === 'checking' && (
+                <div className="ref-check-status ref-check-status--checking">
+                    <Loader2 size={14} aria-hidden="true" />
+                    <span>Checking reference number…</span>
+                </div>
+            )}
+            {!displayError && requestKey && activeServer?.status === 'valid' && (
+                <div className="ref-check-status ref-check-status--valid">
+                    <CheckCircle2 size={14} aria-hidden="true" />
+                    <span>{activeServer.message}</span>
+                </div>
             )}
         </FormField>
     );

@@ -3,7 +3,7 @@ package com.rizwill.rizwill_apartelle.Common;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-import com.rizwill.rizwill_apartelle.Entity.PaymentMethod;
+import com.rizwill.rizwill_apartelle.Enum.PaymentMethod;
 
 public final class ReferenceNumberValidator {
 

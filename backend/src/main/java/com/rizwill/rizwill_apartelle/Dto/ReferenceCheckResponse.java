@@ -2,7 +2,7 @@ package com.rizwill.rizwill_apartelle.Dto;
 
 import java.time.LocalDate;
 
-import com.rizwill.rizwill_apartelle.Entity.PaymentMethod;
+import com.rizwill.rizwill_apartelle.Enum.PaymentMethod;
 
 public record ReferenceCheckResponse(
 		boolean valid,
