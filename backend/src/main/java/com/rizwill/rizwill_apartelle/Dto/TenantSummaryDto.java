@@ -3,7 +3,7 @@ package com.rizwill.rizwill_apartelle.Dto;
 import java.time.LocalDate;
 
 import com.rizwill.rizwill_apartelle.Entity.Tenant;
-import com.rizwill.rizwill_apartelle.Entity.TenantStatus;
+import com.rizwill.rizwill_apartelle.Enum.TenantStatus;
 
 public record TenantSummaryDto(
 		Long id,

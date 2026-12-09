@@ -15,12 +15,6 @@ public record CreateTenantRequest(
 		@Size(max = 30, message = "Contact number is too long.")
 		String contactNumber,
 
-		@Size(max = 150, message = "Emergency contact name must not exceed 150 characters.")
-		String emergencyContactName,
-
-		@Size(max = 30, message = "Emergency contact number is too long.")
-		String emergencyContactNumber,
-
 		@NotNull(message = "Move-in date is required.")
 		LocalDate moveInDate,
 

@@ -6,16 +6,13 @@ import java.time.LocalDate;
 
 import com.rizwill.rizwill_apartelle.Entity.Room;
 import com.rizwill.rizwill_apartelle.Entity.Tenant;
-import com.rizwill.rizwill_apartelle.Entity.TenantStatus;
+import com.rizwill.rizwill_apartelle.Enum.TenantStatus;
 import com.rizwill.rizwill_apartelle.Service.TenantUnpaidBalanceLookup.UnpaidBalanceSummary;
 
 public record TenantDto(
 		Long id,
 		String fullName,
-		String normalizedName,
 		String contactNumber,
-		String emergencyContactName,
-		String emergencyContactNumber,
 		LocalDate moveInDate,
 		LocalDate moveOutDate,
 		TenantStatus status,
@@ -24,8 +21,7 @@ public record TenantDto(
 		RoomSummaryDto room,
 		Long unpaidBillCount,
 		BigDecimal unpaidBalance,
-		Instant createdAt,
-		Instant updatedAt
+		Instant createdAt
 ) {
 
 	public static TenantDto from(Tenant tenant) {
@@ -37,10 +33,7 @@ public record TenantDto(
 		return new TenantDto(
 				tenant.getId(),
 				tenant.getFullName(),
-				tenant.getNormalizedName(),
 				tenant.getContactNumber(),
-				tenant.getEmergencyContactName(),
-				tenant.getEmergencyContactNumber(),
 				tenant.getMoveInDate(),
 				tenant.getMoveOutDate(),
 				tenant.getStatus(),
@@ -49,8 +42,7 @@ public record TenantDto(
 				RoomSummaryDto.from(room),
 				unpaidSummary != null ? unpaidSummary.unpaidBillCount() : null,
 				unpaidSummary != null ? unpaidSummary.unpaidBalance() : null,
-				tenant.getCreatedAt(),
-				tenant.getUpdatedAt()
+				tenant.getCreatedAt()
 		);
 	}
 }
