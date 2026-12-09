@@ -2,7 +2,7 @@ package com.rizwill.rizwill_apartelle.Dto;
 
 import java.time.Instant;
 
-import com.rizwill.rizwill_apartelle.Entity.Role;
+import com.rizwill.rizwill_apartelle.Enum.Role;
 import com.rizwill.rizwill_apartelle.Entity.User;
 
 public record UserDto(
@@ -11,9 +11,7 @@ public record UserDto(
 		String email,
 		Role role,
 		boolean active,
-		boolean mustChangePassword,
-		Instant createdAt,
-		Instant updatedAt
+		Instant createdAt
 ) {
 
 	public static UserDto from(User user) {
@@ -23,9 +21,7 @@ public record UserDto(
 				user.getEmail(),
 				user.getRole(),
 				user.isActive(),
-				user.isMustChangePassword(),
-				user.getCreatedAt(),
-				user.getUpdatedAt()
+				user.getCreatedAt()
 		);
 	}
 }

@@ -1,17 +1,14 @@
-import { useId, useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Eye, EyeOff, KeyRound, Save } from 'lucide-react';
-import { apiPost, apiPut, ApiError } from '../api/client';
-import { AlertBanner, AppShell, FormField, PasswordChecklist, StatusChip } from '../components';
-import { useAuth } from '../context/useAuth';
-import { formatPhDate, validateEmail, validatePasswordStrength, validatePersonName } from '../utils/format';
+import { apiPost, apiPut, ApiError } from '../../../shared/api/client';
+import { AlertBanner, AppShell, FormField, PasswordChecklist, StatusChip } from '../../../shared/components';
+import { useAuth } from '../../../shared/context/useAuth';
+import { formatPhDate, validateEmail, validatePasswordStrength, validatePersonName } from '../../../shared/utils/format';
 
 export function MyAccountPage() {
     const { user, applySession } = useAuth();
-    const [searchParams, setSearchParams] = useSearchParams();
-    const mustChange = searchParams.get('forcePasswordChange') === '1' || Boolean(user?.mustChangePassword);
 
-    // Profile form state (tracks draft edits while staying synced to refreshed user profile)
     const [fullNameDraft, setFullNameDraft] = useState(null);
     const [emailDraft, setEmailDraft] = useState(null);
     const fullName = fullNameDraft ?? user?.fullName ?? '';
@@ -25,7 +22,6 @@ export function MyAccountPage() {
     const [profileSuccess, setProfileSuccess] = useState(null);
     const [savingProfile, setSavingProfile] = useState(false);
 
-    // Change password form state
     const [currentPassword, setCurrentPassword] = useState('');
     const [newPassword, setNewPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
@@ -46,13 +42,13 @@ export function MyAccountPage() {
     const newPwdRef = useRef(null);
     const confirmPwdRef = useRef(null);
 
-    const nameId = useId();
-    const emailId = useId();
-    const profileCurrentPwdId = useId();
-    const currentPwdId = useId();
-    const newPwdId = useId();
-    const newPwdRulesId = useId();
-    const confirmPwdId = useId();
+    const nameId = 'account-name';
+    const emailId = 'account-email';
+    const profileCurrentPwdId = 'account-profile-password';
+    const currentPwdId = 'account-current-password';
+    const newPwdId = 'account-new-password';
+    const newPwdRulesId = 'account-new-password-rules';
+    const confirmPwdId = 'account-confirm-password';
 
     const normalizedCurrentEmail = (user?.email ?? '').trim().toLowerCase();
     const normalizedInputEmail = email.trim().toLowerCase();
@@ -185,16 +181,10 @@ export function MyAccountPage() {
                 currentPassword,
                 newPassword,
             });
-            // Backend rotates tokenVersion on password change — apply the new JWT immediately
             applySession(response);
             setCurrentPassword('');
             setNewPassword('');
             setConfirmPassword('');
-            if (searchParams.has('forcePasswordChange')) {
-                const nextParams = new URLSearchParams(searchParams);
-                nextParams.delete('forcePasswordChange');
-                setSearchParams(nextParams, { replace: true });
-            }
             setPwdSuccess('Password updated. Your session has been refreshed.');
         }
         catch (err) {
@@ -227,7 +217,7 @@ export function MyAccountPage() {
             <div className="ledger-panel-header">
                 <h2 id="profile-section-heading">Profile details</h2>
                 <p className="text-muted text-sm">
-                    Update the name and email address shown on receipts and audit records.
+                    Update your name and email address shown on receipts.
                 </p>
             </div>
 
@@ -238,55 +228,53 @@ export function MyAccountPage() {
 
             <form onSubmit={handleProfileSubmit} noValidate>
                 <FormField id={nameId} label="Full name" required error={nameError}>
-                    {(fieldProps) => (
-                        <input
-                            {...fieldProps}
-                            ref={nameRef}
-                            type="text"
-                            name="fullName"
-                            className="form-input"
-                            value={fullName}
-                            onChange={(e) => {
-                                setFullNameDraft(e.target.value);
-                                if (nameError)
-                                    setNameError(null);
-                                if (profileError)
-                                    setProfileError(null);
-                            }}
-                            autoComplete="name"
-                            maxLength={150}
-                            required
-                            disabled={savingProfile}
-                        />
-                    )}
+                    <input
+                        id={nameId}
+                        ref={nameRef}
+                        type="text"
+                        name="fullName"
+                        className="form-input"
+                        value={fullName}
+                        aria-invalid={Boolean(nameError)}
+                        onChange={(e) => {
+                            setFullNameDraft(e.target.value);
+                            if (nameError)
+                                setNameError(null);
+                            if (profileError)
+                                setProfileError(null);
+                        }}
+                        autoComplete="name"
+                        maxLength={150}
+                        required
+                        disabled={savingProfile}
+                    />
                 </FormField>
 
                 <FormField id={emailId} label="Email address" required error={emailError}>
-                    {(fieldProps) => (
-                        <input
-                            {...fieldProps}
-                            ref={emailRef}
-                            type="email"
-                            name="email"
-                            className="form-input"
-                            value={email}
-                            onChange={(e) => {
-                                setEmailDraft(e.target.value);
-                                if (emailError)
-                                    setEmailError(null);
-                                if (profileError)
-                                    setProfileError(null);
-                            }}
-                            autoComplete="email"
-                            inputMode="email"
-                            autoCapitalize="none"
-                            autoCorrect="off"
-                            spellCheck={false}
-                            maxLength={190}
-                            required
-                            disabled={savingProfile}
-                        />
-                    )}
+                    <input
+                        id={emailId}
+                        ref={emailRef}
+                        type="email"
+                        name="email"
+                        className="form-input"
+                        value={email}
+                        aria-invalid={Boolean(emailError)}
+                        onChange={(e) => {
+                            setEmailDraft(e.target.value);
+                            if (emailError)
+                                setEmailError(null);
+                            if (profileError)
+                                setProfileError(null);
+                        }}
+                        autoComplete="email"
+                        inputMode="email"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        maxLength={190}
+                        required
+                        disabled={savingProfile}
+                    />
                 </FormField>
 
                 {emailChanged && (
@@ -297,38 +285,37 @@ export function MyAccountPage() {
                         required
                         error={profileCurrentPwdError}
                     >
-                        {(fieldProps) => (
-                            <div className="password-input-wrap">
-                                <input
-                                    {...fieldProps}
-                                    ref={profileCurrentPwdRef}
-                                    type={showProfilePassword ? 'text' : 'password'}
-                                    name="profileCurrentPassword"
-                                    className="form-input"
-                                    value={profileCurrentPassword}
-                                    onChange={(e) => {
-                                        setProfileCurrentPassword(e.target.value);
-                                        if (profileCurrentPwdError)
-                                            setProfileCurrentPwdError(null);
-                                        if (profileError)
-                                            setProfileError(null);
-                                    }}
-                                    autoComplete="current-password"
-                                    required
-                                    disabled={savingProfile}
-                                />
-                                <button
-                                    type="button"
-                                    className="btn btn-secondary btn-icon"
-                                    onClick={() => setShowProfilePassword((prev) => !prev)}
-                                    aria-pressed={showProfilePassword}
-                                    aria-label={showProfilePassword ? 'Hide password' : 'Show password'}
-                                    disabled={savingProfile}
-                                >
-                                    {showProfilePassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
-                                </button>
-                            </div>
-                        )}
+                        <div className="password-input-wrap">
+                            <input
+                                id={profileCurrentPwdId}
+                                ref={profileCurrentPwdRef}
+                                type={showProfilePassword ? 'text' : 'password'}
+                                name="profileCurrentPassword"
+                                className="form-input"
+                                value={profileCurrentPassword}
+                                aria-invalid={Boolean(profileCurrentPwdError)}
+                                onChange={(e) => {
+                                    setProfileCurrentPassword(e.target.value);
+                                    if (profileCurrentPwdError)
+                                        setProfileCurrentPwdError(null);
+                                    if (profileError)
+                                        setProfileError(null);
+                                }}
+                                autoComplete="current-password"
+                                required
+                                disabled={savingProfile}
+                            />
+                            <button
+                                type="button"
+                                className="btn btn-secondary btn-icon"
+                                onClick={() => setShowProfilePassword((prev) => !prev)}
+                                aria-pressed={showProfilePassword}
+                                aria-label={showProfilePassword ? 'Hide password' : 'Show password'}
+                                disabled={savingProfile}
+                            >
+                                {showProfilePassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                            </button>
+                        </div>
                     </FormField>
                 )}
 
@@ -347,7 +334,7 @@ export function MyAccountPage() {
             <div className="ledger-panel-header">
                 <h2 id="password-section-heading">Change password</h2>
                 <p className="text-muted text-sm">
-                    Changing your password signs out any other open sessions for your account.
+                    Use a strong password with at least 8 characters.
                 </p>
             </div>
 
@@ -367,99 +354,94 @@ export function MyAccountPage() {
 
             <form onSubmit={handlePasswordSubmit} noValidate>
                 <FormField id={currentPwdId} label="Current password" required error={currentPwdError}>
-                    {(fieldProps) => (
-                        <div className="password-input-wrap">
-                            <input
-                                {...fieldProps}
-                                ref={currentPwdRef}
-                                type={showPasswords ? 'text' : 'password'}
-                                name="currentPassword"
-                                className="form-input"
-                                value={currentPassword}
-                                onChange={(e) => {
-                                    setCurrentPassword(e.target.value);
-                                    if (currentPwdError)
-                                        setCurrentPwdError(null);
-                                    if (pwdServerError)
-                                        setPwdServerError(null);
-                                }}
-                                autoComplete="current-password"
-                                required
-                                disabled={savingPassword}
-                            />
-                            <button
-                                type="button"
-                                className="btn btn-secondary btn-icon"
-                                onClick={() => setShowPasswords((prev) => !prev)}
-                                aria-pressed={showPasswords}
-                                aria-label={showPasswords ? 'Hide passwords' : 'Show passwords'}
-                                disabled={savingPassword}
-                            >
-                                {showPasswords ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
-                            </button>
-                        </div>
-                    )}
-                </FormField>
-
-                <FormField id={newPwdId} label="New password" required error={newPwdError}>
-                    {(fieldProps) => (
-                        <>
-                            <PasswordChecklist id={newPwdRulesId} password={newPassword} />
-                            <input
-                                {...fieldProps}
-                                ref={newPwdRef}
-                                type={showPasswords ? 'text' : 'password'}
-                                name="newPassword"
-                                className="form-input"
-                                value={newPassword}
-                                aria-describedby={[newPwdRulesId, fieldProps['aria-describedby']].filter(Boolean).join(' ')}
-                                onChange={(e) => {
-                                    setNewPassword(e.target.value);
-                                    if (newPwdError)
-                                        setNewPwdError(null);
-                                    if (pwdServerError)
-                                        setPwdServerError(null);
-                                }}
-                                onBlur={() => {
-                                    if (newPassword) {
-                                        const res = validatePasswordStrength(newPassword);
-                                        setNewPwdError(res.valid ? null : (res.error ?? null));
-                                    }
-                                }}
-                                autoComplete="new-password"
-                                maxLength={72}
-                                required
-                                disabled={savingPassword}
-                            />
-                        </>
-                    )}
-                </FormField>
-
-                <FormField id={confirmPwdId} label="Confirm new password" required error={confirmPwdError}>
-                    {(fieldProps) => (
+                    <div className="password-input-wrap">
                         <input
-                            {...fieldProps}
-                            ref={confirmPwdRef}
+                            id={currentPwdId}
+                            ref={currentPwdRef}
                             type={showPasswords ? 'text' : 'password'}
-                            name="confirmPassword"
+                            name="currentPassword"
                             className="form-input"
-                            value={confirmPassword}
+                            value={currentPassword}
+                            aria-invalid={Boolean(currentPwdError)}
                             onChange={(e) => {
-                                setConfirmPassword(e.target.value);
-                                if (confirmPwdError)
-                                    setConfirmPwdError(null);
+                                setCurrentPassword(e.target.value);
+                                if (currentPwdError)
+                                    setCurrentPwdError(null);
+                                if (pwdServerError)
+                                    setPwdServerError(null);
                             }}
-                            onBlur={() => {
-                                if (confirmPassword && confirmPassword !== newPassword) {
-                                    setConfirmPwdError('Passwords do not match.');
-                                }
-                            }}
-                            autoComplete="new-password"
-                            maxLength={72}
+                            autoComplete="current-password"
                             required
                             disabled={savingPassword}
                         />
-                    )}
+                        <button
+                            type="button"
+                            className="btn btn-secondary btn-icon"
+                            onClick={() => setShowPasswords((prev) => !prev)}
+                            aria-pressed={showPasswords}
+                            aria-label={showPasswords ? 'Hide passwords' : 'Show passwords'}
+                            disabled={savingPassword}
+                        >
+                            {showPasswords ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                        </button>
+                    </div>
+                </FormField>
+
+                <FormField id={newPwdId} label="New password" required error={newPwdError}>
+                    <PasswordChecklist id={newPwdRulesId} password={newPassword} />
+                    <input
+                        id={newPwdId}
+                        ref={newPwdRef}
+                        type={showPasswords ? 'text' : 'password'}
+                        name="newPassword"
+                        className="form-input"
+                        value={newPassword}
+                        aria-describedby={newPwdRulesId}
+                        aria-invalid={Boolean(newPwdError)}
+                        onChange={(e) => {
+                            setNewPassword(e.target.value);
+                            if (newPwdError)
+                                setNewPwdError(null);
+                            if (pwdServerError)
+                                setPwdServerError(null);
+                        }}
+                        onBlur={() => {
+                            if (newPassword) {
+                                const res = validatePasswordStrength(newPassword);
+                                setNewPwdError(res.valid ? null : (res.error ?? null));
+                            }
+                        }}
+                        autoComplete="new-password"
+                        maxLength={72}
+                        required
+                        disabled={savingPassword}
+                    />
+                </FormField>
+
+                <FormField id={confirmPwdId} label="Confirm new password" required error={confirmPwdError}>
+                    <input
+                        id={confirmPwdId}
+                        ref={confirmPwdRef}
+                        type={showPasswords ? 'text' : 'password'}
+                        name="confirmPassword"
+                        className="form-input"
+                        value={confirmPassword}
+                        aria-invalid={Boolean(confirmPwdError)}
+                        onChange={(e) => {
+                            setConfirmPassword(e.target.value);
+                            if (confirmPwdError)
+                                setConfirmPwdError(null);
+                        }}
+                        onBlur={() => {
+                            if (confirmPassword && confirmPassword !== newPassword) {
+                                setConfirmPwdError('Passwords do not match.');
+                            }
+                        }}
+                        autoComplete="new-password"
+                        maxLength={72}
+                        required
+                        disabled={savingPassword}
+                    />
                 </FormField>
 
                 <div className="button-row" style={{ marginBlockStart: 'var(--space-3)' }}>
@@ -474,14 +456,6 @@ export function MyAccountPage() {
 
     return (
         <AppShell title="My account" subtitle="Profile details and password security">
-            {mustChange && (
-                <AlertBanner
-                    variant="warning"
-                    title="Password change required"
-                    message="You signed in with a temporary password. Set a new permanent password below before navigating to other pages."
-                />
-            )}
-
             {user && (
                 <div className="account-meta-strip">
                     <span>
@@ -497,17 +471,8 @@ export function MyAccountPage() {
             )}
 
             <div className="account-grid">
-                {mustChange ? (
-                    <>
-                        {passwordPanel}
-                        {profilePanel}
-                    </>
-                ) : (
-                    <>
-                        {profilePanel}
-                        {passwordPanel}
-                    </>
-                )}
+                {profilePanel}
+                {passwordPanel}
             </div>
         </AppShell>
     );
