@@ -10,10 +10,6 @@ public final class PhoneNormalizer {
 	private PhoneNormalizer() {
 	}
 
-	/**
-	 * Standardizes PH mobile numbers (09..., +639..., 639..., with spaces/dashes/parens)
-	 * to 09XXXXXXXXX. Returns null if input is null or blank.
-	 */
 	public static String normalize(String raw) {
 		if (raw == null) {
 			return null;
@@ -40,37 +36,25 @@ public final class PhoneNormalizer {
 		return normalized != null && PH_MOBILE_PATTERN.matcher(normalized).matches();
 	}
 
-	/**
-	 * Detects obviously fake PH mobile numbers:
-	 * - invalid format
-	 * - all digits after 09 identical (e.g., 09111111111, 09000000000)
-	 * - 7+ consecutive identical digits (e.g., 09170000000)
-	 * - repeated 2-digit or 3-digit patterns after 09 (e.g., 09121212121, 09123123123)
-	 * - ascending or descending 6+ digit sequential runs (e.g., 09123456789, 09987654321)
-	 */
 	public static boolean isObviouslyFake(String raw) {
 		String normalized = normalize(raw);
 		if (normalized == null || !PH_MOBILE_PATTERN.matcher(normalized).matches()) {
 			return true;
 		}
-		String tail = normalized.substring(2); // 9 digits after "09"
+		String tail = normalized.substring(2);
 
-		// All identical digits after 09
 		if (allSameChar(tail)) {
 			return true;
 		}
 
-		// 7+ consecutive identical digits anywhere in tail
 		if (hasConsecutiveRun(tail, 7)) {
 			return true;
 		}
 
-		// Repeated 2-digit pattern (e.g. 121212121) or 3-digit pattern (e.g. 123123123)
 		if (isRepeatedPattern(tail, 2) || isRepeatedPattern(tail, 3)) {
 			return true;
 		}
 
-		// Ascending or descending 6+ digit sequential run anywhere in the 11 digits or 9-digit tail
 		if (hasSequentialRun(tail, 6) || hasSequentialRun(normalized, 6)) {
 			return true;
 		}
@@ -78,9 +62,6 @@ public final class PhoneNormalizer {
 		return false;
 	}
 
-	/**
-	 * Normalizes and validates a PH mobile number, throwing BusinessRuleException on invalid or obviously fake input.
-	 */
 	public static String normalizeAndValidate(String raw, String fieldLabel) {
 		String label = (fieldLabel == null || fieldLabel.isBlank()) ? "Phone number" : fieldLabel;
 		String normalized = normalize(raw);
@@ -99,9 +80,6 @@ public final class PhoneNormalizer {
 		return normalized;
 	}
 
-	/**
-	 * Masks a phone number for privacy displays (e.g., "0917 ••• 4567").
-	 */
 	public static String maskPhone(String phone) {
 		if (phone == null || phone.isBlank()) {
 			return "";
@@ -119,10 +97,6 @@ public final class PhoneNormalizer {
 		return "•••";
 	}
 
-	/**
-	 * Computes Hamming distance between two normalized phone numbers.
-	 * Returns Integer.MAX_VALUE if either is null or their lengths differ.
-	 */
 	public static int hammingDistance(String a, String b) {
 		String normA = normalize(a);
 		String normB = normalize(b);

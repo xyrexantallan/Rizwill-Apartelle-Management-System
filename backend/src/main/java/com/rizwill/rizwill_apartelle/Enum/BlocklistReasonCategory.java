@@ -1,4 +1,4 @@
-package com.rizwill.rizwill_apartelle.Entity;
+package com.rizwill.rizwill_apartelle.Enum;
 
 public enum BlocklistReasonCategory {
 	THEFT,

@@ -1,4 +1,4 @@
-package com.rizwill.rizwill_apartelle.Entity;
+package com.rizwill.rizwill_apartelle.Enum;
 
 import java.util.List;
 
@@ -7,8 +7,7 @@ public enum RepairStatus {
 	APPROVED,
 	REJECTED,
 	IN_PROGRESS,
-	DONE,
-	CANCELLED;
+	DONE;
 
 	public static final List<RepairStatus> OPEN_STATUSES = List.of(
 			PENDING_APPROVAL,
