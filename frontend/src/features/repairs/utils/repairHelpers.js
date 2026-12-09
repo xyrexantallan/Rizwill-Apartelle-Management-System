@@ -1,5 +1,5 @@
-import { formatPeso, formatPhYearMonth, getCurrentPhYearMonth } from '../utils/format';
-import { safeRoomStatus } from '../utils/apiHelpers';
+import { formatPeso, formatPhYearMonth, getCurrentPhYearMonth } from '../../../shared/utils/format';
+import { safeRoomStatus } from '../../../shared/utils/apiHelpers';
 export const REPAIR_CATEGORY_LABELS = {
     PLUMBING: 'Plumbing',
     ELECTRICAL: 'Electrical',
@@ -25,7 +25,6 @@ export const REPAIR_STATUS_LABELS = {
     REJECTED: 'Rejected',
     IN_PROGRESS: 'In progress',
     DONE: 'Done',
-    CANCELLED: 'Cancelled',
 };
 export const REPAIR_STATUSES = [
     'PENDING_APPROVAL',
@@ -33,27 +32,12 @@ export const REPAIR_STATUSES = [
     'IN_PROGRESS',
     'DONE',
     'REJECTED',
-    'CANCELLED',
 ];
 export const ROOM_STATUS_LABELS = {
     AVAILABLE: 'Vacant',
     OCCUPIED: 'Occupied',
     UNAVAILABLE: 'Unavailable',
 };
-const HISTORY_EVENT_LABELS = {
-    CREATED: 'Request submitted',
-    AUTO_APPROVED: 'Approved automatically',
-    EDITED: 'Request edited',
-    RESUBMITTED: 'Resubmitted',
-    APPROVED: 'Approved by Landlord',
-    REJECTED: 'Rejected by Landlord',
-    DISPATCHED: 'Repairer dispatched',
-    COMPLETED: 'Marked done',
-    CANCELLED: 'Cancelled by Landlord',
-};
-export function getHistoryEventLabel(event) {
-    return HISTORY_EVENT_LABELS[event] ?? event;
-}
 export function getRoomStatusSafe(status) {
     return safeRoomStatus(status, 'AVAILABLE');
 }

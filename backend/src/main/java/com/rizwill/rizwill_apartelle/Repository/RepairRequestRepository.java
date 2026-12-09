@@ -6,6 +6,10 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
+import com.rizwill.rizwill_apartelle.Entity.RepairRequest;
+import com.rizwill.rizwill_apartelle.Enum.RepairCategory;
+import com.rizwill.rizwill_apartelle.Enum.RepairPriority;
+import com.rizwill.rizwill_apartelle.Enum.RepairStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,10 +20,6 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import com.rizwill.rizwill_apartelle.Entity.RepairCategory;
-import com.rizwill.rizwill_apartelle.Entity.RepairPriority;
-import com.rizwill.rizwill_apartelle.Entity.RepairRequest;
-import com.rizwill.rizwill_apartelle.Entity.RepairStatus;
 
 public interface RepairRequestRepository
 		extends JpaRepository<RepairRequest, Long>, JpaSpecificationExecutor<RepairRequest> {
@@ -29,8 +29,12 @@ public interface RepairRequestRepository
 	Optional<RepairRequest> findByIdForUpdate(@Param("id") Long id);
 
 	@Override
-	@EntityGraph(attributePaths = {"room", "reportedBy", "approvedBy", "rejectedBy", "cancelledBy", "completedBy"})
+	@EntityGraph(attributePaths = {"room", "reportedBy"})
 	Page<RepairRequest> findAll(Specification<RepairRequest> spec, Pageable pageable);
+
+	@Override
+	@EntityGraph(attributePaths = {"room", "reportedBy"})
+	Optional<RepairRequest> findById(Long id);
 
 	boolean existsByRoomIdAndCategoryAndStatusIn(
 			Long roomId,
@@ -65,7 +69,6 @@ public interface RepairRequestRepository
 					ELSE 5
 				END ASC,
 				r.reportedDate ASC,
-				r.createdAt ASC,
 				r.id ASC
 			""")
 	List<RepairRequest> findByStatusOrderedByPriority(
