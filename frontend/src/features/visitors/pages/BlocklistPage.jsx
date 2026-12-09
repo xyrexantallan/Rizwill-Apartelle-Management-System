@@ -1,10 +1,10 @@
-import { useId, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pencil, RotateCcw, Search, ShieldBan, ShieldOff } from 'lucide-react';
-import { apiPost, apiPut, ApiError } from '../api/client';
-import { AlertBanner, AppShell, ConfirmDialog, EmptyState, FormField, LoadingState, ModalDialog, Pagination, ResponsiveTable, StatusChip, } from '../components';
-import { useAuth } from '../context/useAuth';
-import { usePaginatedResource } from '../hooks/usePaginatedResource';
-import { formatPhDate, formatPhDateTime, formatPhPhoneDisplay, getTodayPhIso, validatePersonName, validatePhPhone, } from '../utils/format';
+import { apiPost, apiPut, ApiError } from '../../../shared/api/client';
+import { AlertBanner, AppShell, ConfirmDialog, EmptyState, FormField, LoadingState, ModalDialog, Pagination, ResponsiveTable, StatusChip, } from '../../../shared/components';
+import { useAuth } from '../../../shared/context/useAuth';
+import { usePaginatedResource } from '../../../shared/hooks/usePaginatedResource';
+import { formatPhDate, formatPhPhoneDisplay, getTodayPhIso, validatePersonName, validatePhPhone, } from '../../../shared/utils/format';
 const PAGE_SIZE = 15;
 const CATEGORY_LABELS = {
     THEFT: 'Theft',
@@ -54,24 +54,21 @@ function validateBlocklistForm(form) {
 export function BlocklistPage() {
     const { isLandlord } = useAuth();
     const [banner, setBanner] = useState(null);
-    // Filters
     const [searchInput, setSearchInput] = useState('');
     const [searchQuery, setSearchQuery] = useState('');
     const [statusFilter, setStatusFilter] = useState('');
     const [categoryFilter, setCategoryFilter] = useState('');
     const [page, setPage] = useState(0);
-    // Add / Edit modal
     const [modalMode, setModalMode] = useState(null);
     const [editingEntry, setEditingEntry] = useState(null);
     const [form, setForm] = useState(DEFAULT_FORM);
     const [formErrors, setFormErrors] = useState({});
     const [saving, setSaving] = useState(false);
     const savingRef = useRef(false);
-    // Lift ban confirm (Landlord only)
     const [liftTarget, setLiftTarget] = useState(null);
     const [lifting, setLifting] = useState(false);
     const liftingRef = useRef(false);
-    const uid = useId();
+    const uid = 'blocklist';
     const nameRef = useRef(null);
     const phoneRef = useRef(null);
     const reasonRef = useRef(null);
@@ -238,12 +235,16 @@ export function BlocklistPage() {
         </button>}>
       {banner && (<AlertBanner variant={banner.variant} title={banner.variant === 'error' ? 'Action denied' : undefined} message={banner.message} onDismiss={() => setBanner(null)}/>)}
 
-      {/* Search & filters */}
       <search>
         <form className="filter-bar" onSubmit={handleFilterSubmit}>
-          <div className="filter-field" style={{ flex: '2 1 220px' }}>
+          <div className="filter-field filter-field--search">
             <label htmlFor={`${uid}-search`}>Search name</label>
-            <input id={`${uid}-search`} type="search" className="form-input" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Visitor full name"/>
+            <div className="filter-search-group">
+              <input id={`${uid}-search`} type="search" className="form-input" value={searchInput} onChange={(e) => setSearchInput(e.target.value)} placeholder="Visitor full name"/>
+              <button type="submit" className="btn btn-secondary" aria-label="Search blocklist">
+                <Search size={16} aria-hidden="true"/>
+              </button>
+            </div>
           </div>
 
           <div className="filter-field">
@@ -272,16 +273,12 @@ export function BlocklistPage() {
             </select>
           </div>
 
-          <div className="button-row">
-            <button type="submit" className="btn btn-secondary">
-              <Search size={16} aria-hidden="true"/>
-              <span>Filter</span>
-            </button>
-            {hasFilters && (<button type="button" className="btn btn-ghost" onClick={handleClearFilters}>
+          {hasFilters && (<div className="button-row">
+              <button type="button" className="btn btn-secondary" onClick={handleClearFilters}>
                 <RotateCcw size={15} aria-hidden="true"/>
                 <span>Clear</span>
-              </button>)}
-          </div>
+              </button>
+            </div>)}
         </form>
       </search>
 
@@ -325,9 +322,7 @@ export function BlocklistPage() {
                     </div>
                     <div className="text-sm">{entry.reason}</div>
                     {entry.status === 'LIFTED' && (<div className="text-sm text-muted" style={{ marginBlockStart: '4px' }}>
-                        Lifted by {entry.liftedByName ?? 'Landlord'}
-                        {entry.liftedAt ? ` on ${formatPhDateTime(entry.liftedAt)}` : ''}
-                        {entry.liftReason ? ` — "${entry.liftReason}"` : ''}
+                        Lifted{entry.liftReason ? ` — "${entry.liftReason}"` : ''}
                       </div>)}
                   </td>
                   <td data-label="Duration" className="col-date">
@@ -360,35 +355,34 @@ export function BlocklistPage() {
           {entriesPage && (<Pagination page={entriesPage.page} totalPages={entriesPage.totalPages} totalElements={entriesPage.totalElements} size={entriesPage.size} onPageChange={setPage}/>)}
         </>)}
 
-      {/* Add / Edit Blocklist Modal */}
       <ModalDialog open={modalMode !== null} onClose={() => !saving && setModalMode(null)} title={modalMode === 'add'
             ? 'Add to blocklist'
-            : `Edit blocklist entry — ${editingEntry?.fullName ?? ''}`} description="Blocks exact matches on check-in; warns on near matches." lightDismiss={!saving} busy={saving}>
+            : `Edit blocklist entry — ${editingEntry?.fullName ?? ''}`} description="Automatically denies matching visitors during check-in." lightDismiss={!saving} busy={saving}>
         <form onSubmit={handleSaveEntry} noValidate>
           {formErrors.form && (<div className="mb-3">
               <AlertBanner variant="error" title="Save denied" message={formErrors.form}/>
             </div>)}
 
           <FormField id={`${uid}-name`} label="Full name" hint="First and last name" required error={formErrors.fullName}>
-            {(fieldProps) => (<input {...fieldProps} ref={nameRef} type="text" className="form-input" value={form.fullName} onChange={(e) => updateField('fullName', e.target.value)} maxLength={150} required autoFocus disabled={saving}/>)}
+            <input id={`${uid}-name`} ref={nameRef} type="text" className="form-input" value={form.fullName} onChange={(e) => updateField('fullName', e.target.value)} maxLength={150} required autoFocus disabled={saving} aria-invalid={Boolean(formErrors.fullName)}/>
           </FormField>
 
           <div className="form-grid">
             <FormField id={`${uid}-phone`} label="Mobile number (optional)" hint="09XXXXXXXXX (if known)" error={formErrors.contactNumber}>
-              {(fieldProps) => (<input {...fieldProps} ref={phoneRef} type="tel" inputMode="tel" className="form-input tabular-nums" value={form.contactNumber} onChange={(e) => updateField('contactNumber', e.target.value)} placeholder="0917 123 4567" disabled={saving}/>)}
+              <input id={`${uid}-phone`} ref={phoneRef} type="tel" inputMode="tel" className="form-input tabular-nums" value={form.contactNumber} onChange={(e) => updateField('contactNumber', e.target.value)} placeholder="0917 123 4567" disabled={saving} aria-invalid={Boolean(formErrors.contactNumber)}/>
             </FormField>
 
             <FormField id={`${uid}-form-cat`} label="Reason category" required>
-              {(fieldProps) => (<select {...fieldProps} className="form-select" value={form.reasonCategory} onChange={(e) => updateField('reasonCategory', e.target.value)} disabled={saving}>
+              <select id={`${uid}-form-cat`} className="form-select" value={form.reasonCategory} onChange={(e) => updateField('reasonCategory', e.target.value)} disabled={saving}>
                   {CATEGORIES.map((cat) => (<option key={cat} value={cat}>
                       {CATEGORY_LABELS[cat]}
                     </option>))}
-                </select>)}
+                </select>
             </FormField>
           </div>
 
           <FormField id={`${uid}-reason`} label="Incident details and reason" required error={formErrors.reason}>
-            {(fieldProps) => (<textarea {...fieldProps} ref={reasonRef} className="form-textarea" value={form.reason} onChange={(e) => updateField('reason', e.target.value)} maxLength={1000} required disabled={saving}/>)}
+            <textarea id={`${uid}-reason`} ref={reasonRef} className="form-textarea" value={form.reason} onChange={(e) => updateField('reason', e.target.value)} maxLength={1000} required disabled={saving} aria-invalid={Boolean(formErrors.reason)}/>
           </FormField>
 
           <fieldset className="radio-group">
@@ -410,7 +404,7 @@ export function BlocklistPage() {
           </fieldset>
 
           {!form.permanent && (<FormField id={`${uid}-expires`} label="Expires on" hint="Expires after this date" required error={formErrors.expiresAt}>
-              {(fieldProps) => (<input {...fieldProps} ref={expiresRef} type="date" className="form-input tabular-nums" value={form.expiresAt} min={getTodayPhIso()} onChange={(e) => updateField('expiresAt', e.target.value)} required disabled={saving}/>)}
+              <input id={`${uid}-expires`} ref={expiresRef} type="date" className="form-input tabular-nums" value={form.expiresAt} min={getTodayPhIso()} onChange={(e) => updateField('expiresAt', e.target.value)} required disabled={saving} aria-invalid={Boolean(formErrors.expiresAt)}/>
             </FormField>)}
 
           <div className="button-row button-row--end mt-4">
@@ -424,9 +418,8 @@ export function BlocklistPage() {
         </form>
       </ModalDialog>
 
-      {/* Lift Ban ConfirmDialog (Landlord only, required reason) */}
       <ConfirmDialog open={Boolean(liftTarget)} onClose={() => setLiftTarget(null)} onConfirm={handleConfirmLift} title="Lift blocklist ban" message={liftTarget
-            ? `Lift the active ban for ${liftTarget.fullName}? The entry will remain in the ledger as Lifted and this action will be logged in the audit trail.`
+            ? `Lift the active ban for ${liftTarget.fullName}? The entry will remain in the ledger as Lifted.`
             : ''} confirmLabel="Lift ban" variant="danger" requireReason minReasonLength={5} reasonLabel="Reason for lifting ban" reasonPlaceholder="Explain why this ban is being lifted" loading={lifting}/>
     </AppShell>);
 }

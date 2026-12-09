@@ -20,9 +20,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
-import com.rizwill.rizwill_apartelle.Entity.BlocklistReasonCategory;
+import com.rizwill.rizwill_apartelle.Enum.BlocklistReasonCategory;
 import com.rizwill.rizwill_apartelle.Service.BlocklistService;
-import com.rizwill.rizwill_apartelle.Entity.BlocklistStatus;
+import com.rizwill.rizwill_apartelle.Enum.BlocklistStatus;
 
 @RestController
 @RequestMapping("/api/blocklist")

@@ -2,7 +2,7 @@ package com.rizwill.rizwill_apartelle.Dto;
 
 import java.time.LocalDate;
 
-import com.rizwill.rizwill_apartelle.Entity.BlocklistReasonCategory;
+import com.rizwill.rizwill_apartelle.Enum.BlocklistReasonCategory;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
