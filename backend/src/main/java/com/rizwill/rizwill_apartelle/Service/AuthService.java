@@ -10,7 +10,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 
 import com.rizwill.rizwill_apartelle.Common.BusinessRuleException;
@@ -22,8 +21,6 @@ import com.rizwill.rizwill_apartelle.Dto.LoginResponse;
 import com.rizwill.rizwill_apartelle.Dto.ResetPasswordRequest;
 import com.rizwill.rizwill_apartelle.Dto.UserDto;
 import com.rizwill.rizwill_apartelle.Dto.ValidateResetTokenResponse;
-import com.rizwill.rizwill_apartelle.Entity.AuditAction;
-import com.rizwill.rizwill_apartelle.Entity.AuditEntityType;
 import com.rizwill.rizwill_apartelle.Entity.PasswordResetToken;
 import com.rizwill.rizwill_apartelle.Entity.User;
 import com.rizwill.rizwill_apartelle.Repository.PasswordResetTokenRepository;
@@ -46,8 +43,6 @@ public class AuthService {
 
 	private static final Logger log = LoggerFactory.getLogger(AuthService.class);
 
-	public static final int MAX_FAILED_ATTEMPTS = 5;
-	public static final long LOCKOUT_MINUTES = 10;
 	public static final long RESET_TOKEN_EXPIRY_MINUTES = 30;
 	private static final String INVALID_CREDENTIALS_MESSAGE = "Invalid email or password.";
 
@@ -56,7 +51,6 @@ public class AuthService {
 	private final PasswordEncoder passwordEncoder;
 	private final JwtService jwtService;
 	private final AppProperties appProperties;
-	private final AuditService auditService;
 	private final ObjectProvider<JavaMailSender> mailSenderProvider;
 	private final String mailHost;
 	private final String mailFrom;
@@ -70,7 +64,6 @@ public class AuthService {
 			PasswordEncoder passwordEncoder,
 			JwtService jwtService,
 			AppProperties appProperties,
-			AuditService auditService,
 			ObjectProvider<JavaMailSender> mailSenderProvider,
 			@Value("${spring.mail.host:}") String mailHost,
 			@Value("${app.mail.from:${spring.mail.username:}}") String mailFrom,
@@ -81,7 +74,6 @@ public class AuthService {
 		this.passwordEncoder = passwordEncoder;
 		this.jwtService = jwtService;
 		this.appProperties = appProperties;
-		this.auditService = auditService;
 		this.mailSenderProvider = mailSenderProvider;
 		this.mailHost = mailHost != null ? mailHost.trim() : "";
 		this.mailFrom = mailFrom != null ? mailFrom.trim() : "";
@@ -89,7 +81,7 @@ public class AuthService {
 		this.dummyPasswordHash = passwordEncoder.encode("rizwill-dummy-timing-guard-2026!");
 	}
 
-	@Transactional(noRollbackFor = BusinessRuleException.class)
+	@Transactional(readOnly = true)
 	public LoginResponse login(LoginRequest request) {
 		String email = normalizeEmail(request.email());
 		boolean exceedsMaxBytes = PasswordValidator.exceedsMaxBytes(request.password());
@@ -103,91 +95,27 @@ public class AuthService {
 		}
 
 		User user = userOpt.get();
-		Instant now = clock.instant();
-
-		// 1. Check lockout before verifying credentials
-		if (user.getLockedUntil() != null) {
-			if (now.isBefore(user.getLockedUntil())) {
-				auditService.record(
-						user,
-						AuditAction.LOGIN_FAILED,
-						AuditEntityType.USER,
-						user.getId(),
-						"Blocked login attempt while account locked (" + user.getEmail() + ")",
-						null,
-						Map.of("locked", true)
-				);
-				throw new BusinessRuleException(
-						"ACCOUNT_LOCKED",
-						"Too many failed login attempts. Try again later.",
-						HttpStatus.LOCKED
-				);
-			}
-			user.setLockedUntil(null);
-			user.setFailedLoginAttempts(0);
-		}
-
-		// 2. Verify password BEFORE checking whether account is disabled (and guard BCrypt 72-byte limit)
 		boolean matches = !exceedsMaxBytes && passwordEncoder.matches(request.password(), user.getPasswordHash());
 		if (!matches) {
-			int attempts = user.getFailedLoginAttempts() + 1;
-			user.setFailedLoginAttempts(attempts);
-			boolean lockedNow = false;
-			if (attempts >= MAX_FAILED_ATTEMPTS) {
-				user.setLockedUntil(now.plus(LOCKOUT_MINUTES, ChronoUnit.MINUTES));
-				lockedNow = true;
-			}
-			userRepository.save(user);
-			if (lockedNow) {
-				auditService.record(
-						user,
-						AuditAction.ACCOUNT_LOCKED,
-						AuditEntityType.USER,
-						user.getId(),
-						"Account locked for " + LOCKOUT_MINUTES + " minutes after " + attempts + " failed login attempts (" + user.getEmail() + ")",
-						null,
-						Map.of("failedAttempts", attempts, "lockedUntil", user.getLockedUntil().toString())
-				);
-			} else {
-				auditService.record(
-						user,
-						AuditAction.LOGIN_FAILED,
-						AuditEntityType.USER,
-						user.getId(),
-						"Failed login attempt #" + attempts + " for " + user.getEmail(),
-						null,
-						Map.of("failedAttempts", attempts, "locked", false)
-				);
-			}
 			throw BusinessRuleException.unauthorized("INVALID_CREDENTIALS", INVALID_CREDENTIALS_MESSAGE);
 		}
 
-		// 3. Password is correct; now enforce disabled status
 		if (!user.isActive()) {
-			user.setFailedLoginAttempts(0);
-			user.setLockedUntil(null);
-			userRepository.save(user);
 			throw BusinessRuleException.forbidden(
 					"ACCOUNT_DISABLED",
 					"Your account has been disabled. Contact the Landlord."
 			);
 		}
 
-		// 4. Successful login
-		user.setFailedLoginAttempts(0);
-		user.setLockedUntil(null);
-		userRepository.save(user);
-
 		JwtService.TokenResult issued = jwtService.issueToken(user);
 		return new LoginResponse(issued.token(), issued.expiresAt(), UserDto.from(user));
 	}
 
-	@Transactional
+	@Transactional(readOnly = true)
 	public void logout(User currentUser) {
-		User managed = userRepository.findById(currentUser.getId())
-				.orElseThrow(() -> BusinessRuleException.unauthorized("UNAUTHORIZED", "Account not found."));
-		managed.incrementTokenVersion();
-		userRepository.save(managed);
+		if (currentUser == null || !userRepository.existsById(currentUser.getId())) {
+			throw BusinessRuleException.unauthorized("UNAUTHORIZED", "Account not found.");
+		}
 	}
 
 	@Transactional
@@ -203,7 +131,6 @@ public class AuthService {
 		User user = userOpt.get();
 		Instant now = clock.instant();
 
-		// Invalidate previously issued unused tokens for this user
 		List<PasswordResetToken> previousTokens = resetTokenRepository.findByUserIdAndUsedAtIsNull(user.getId());
 		for (PasswordResetToken prev : previousTokens) {
 			prev.setUsedAt(now);
@@ -216,16 +143,6 @@ public class AuthService {
 		String tokenHash = hashToken(rawToken);
 		Instant expiresAt = now.plus(RESET_TOKEN_EXPIRY_MINUTES, ChronoUnit.MINUTES);
 		resetTokenRepository.save(new PasswordResetToken(user, tokenHash, expiresAt, now));
-
-		auditService.record(
-				user,
-				AuditAction.PASSWORD_RESET_REQUEST,
-				AuditEntityType.USER,
-				user.getId(),
-				"Requested password reset for " + user.getEmail(),
-				null,
-				Map.of("expiresAt", expiresAt.toString())
-		);
 
 		boolean smtpConfigured = !mailHost.isEmpty();
 		if (smtpConfigured) {
@@ -266,24 +183,10 @@ public class AuthService {
 
 		Instant now = clock.instant();
 		user.setPasswordHash(passwordEncoder.encode(request.newPassword()));
-		user.setMustChangePassword(false);
-		user.setFailedLoginAttempts(0);
-		user.setLockedUntil(null);
-		user.incrementTokenVersion();
 		userRepository.save(user);
 
 		resetToken.setUsedAt(now);
 		resetTokenRepository.save(resetToken);
-
-		auditService.record(
-				user,
-				AuditAction.PASSWORD_RESET_COMPLETE,
-				AuditEntityType.USER,
-				user.getId(),
-				"Completed password reset for " + user.getEmail(),
-				null,
-				Map.of("mustChangePassword", false)
-		);
 	}
 
 	private PasswordResetToken requireValidResetToken(String rawToken) {

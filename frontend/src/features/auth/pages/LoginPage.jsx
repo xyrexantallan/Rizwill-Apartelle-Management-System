@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, LogIn } from 'lucide-react';
-import { ApiError } from '../api/client';
-import { AlertBanner, FormField, KeyTag, LoadingState } from '../components';
-import { useAuth } from '../context/useAuth';
-import { validateEmail } from '../utils/format';
+import { ApiError } from '../../../shared/api/client';
+import { AlertBanner, FormField, KeyTag, LoadingState } from '../../../shared/components';
+import { useAuth } from '../../../shared/context/useAuth';
+import { validateEmail } from '../../../shared/utils/format';
 export function LoginPage() {
     const { isAuthenticated, loading, user, login } = useAuth();
     const location = useLocation();
@@ -20,8 +20,8 @@ export function LoginPage() {
     const submittingRef = useRef(false);
     const emailRef = useRef(null);
     const passwordRef = useRef(null);
-    const emailId = useId();
-    const passwordId = useId();
+    const emailId = 'login-email';
+    const passwordId = 'login-password';
     useEffect(() => {
         document.title = 'Sign in | Rizwill Apartelle';
     }, []);
@@ -31,9 +31,6 @@ export function LoginPage() {
       </div>);
     }
     if (isAuthenticated && user) {
-        if (user.mustChangePassword) {
-            return <Navigate to="/account?forcePasswordChange=1" replace/>;
-        }
         return <Navigate to="/dashboard" replace/>;
     }
     const validatePassword = (value) => {
@@ -61,11 +58,7 @@ export function LoginPage() {
         submittingRef.current = true;
         setSubmitting(true);
         try {
-            const loggedIn = await login(email.trim(), password);
-            if (loggedIn.mustChangePassword) {
-                navigate('/account?forcePasswordChange=1', { replace: true });
-                return;
-            }
+            await login(email.trim(), password);
             const target = state?.from
                 ? `${state.from.pathname}${state.from.search ?? ''}`
                 : '/dashboard';
@@ -107,7 +100,7 @@ export function LoginPage() {
 
         <form onSubmit={handleSubmit} noValidate>
           <FormField id={emailId} label="Email address" required error={emailError}>
-            {(fieldProps) => (<input {...fieldProps} ref={emailRef} type="email" name="email" className="form-input" value={email} onChange={(e) => {
+            <input id={emailId} ref={emailRef} type="email" name="email" className="form-input" value={email} onChange={(e) => {
                 setEmail(e.target.value);
                 if (emailError)
                     setEmailError(null);
@@ -116,22 +109,22 @@ export function LoginPage() {
             }} onBlur={() => {
                 if (email.trim())
                     setEmailError(validateEmail(email).error ?? null);
-            }} autoComplete="username" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next" required disabled={submitting}/>)}
+            }} autoComplete="username" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next" required disabled={submitting} aria-invalid={Boolean(emailError)}/>
           </FormField>
 
           <FormField id={passwordId} label="Password" required error={passwordError}>
-            {(fieldProps) => (<div className="password-input-wrap">
-                <input {...fieldProps} ref={passwordRef} type={showPassword ? 'text' : 'password'} name="password" className="form-input" value={password} onChange={(e) => {
+            <div className="password-input-wrap">
+                <input id={passwordId} ref={passwordRef} type={showPassword ? 'text' : 'password'} name="password" className="form-input" value={password} onChange={(e) => {
                 setPassword(e.target.value);
                 if (passwordError)
                     setPasswordError(null);
                 if (serverError)
                     setServerError(null);
-            }} autoComplete="current-password" enterKeyHint="done" required disabled={submitting}/>
+            }} autoComplete="current-password" enterKeyHint="done" required disabled={submitting} aria-invalid={Boolean(passwordError)}/>
                 <button type="button" className="btn btn-secondary btn-icon" onClick={() => setShowPassword((prev) => !prev)} aria-pressed={showPassword} aria-label={showPassword ? 'Hide password' : 'Show password'} disabled={submitting}>
                   {showPassword ? <EyeOff size={18} aria-hidden="true"/> : <Eye size={18} aria-hidden="true"/>}
                 </button>
-              </div>)}
+              </div>
           </FormField>
 
           <div style={{ marginBlockStart: 'var(--space-4)' }}>

@@ -3,7 +3,7 @@ package com.rizwill.rizwill_apartelle.Security;
 import java.util.Optional;
 
 import com.rizwill.rizwill_apartelle.Common.BusinessRuleException;
-import com.rizwill.rizwill_apartelle.Entity.Role;
+import com.rizwill.rizwill_apartelle.Enum.Role;
 import com.rizwill.rizwill_apartelle.Entity.User;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;

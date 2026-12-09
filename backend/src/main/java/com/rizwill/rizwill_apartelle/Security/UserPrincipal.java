@@ -3,7 +3,7 @@ package com.rizwill.rizwill_apartelle.Security;
 import java.util.Collection;
 import java.util.List;
 
-import com.rizwill.rizwill_apartelle.Entity.Role;
+import com.rizwill.rizwill_apartelle.Enum.Role;
 import com.rizwill.rizwill_apartelle.Entity.User;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
