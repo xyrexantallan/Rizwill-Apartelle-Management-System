@@ -19,10 +19,6 @@ public record VisitorCheckInRequest(
 		@NotNull(message = "Tenant is required.")
 		Long tenantId,
 
-		boolean idVerified,
-
-		boolean hostConfirmed,
-
-		Boolean proceedDespiteWarning
+		boolean idVerified
 ) {
 }

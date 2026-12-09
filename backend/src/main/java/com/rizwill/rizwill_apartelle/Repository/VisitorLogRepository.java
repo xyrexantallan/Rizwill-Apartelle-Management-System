@@ -3,7 +3,10 @@ package com.rizwill.rizwill_apartelle.Repository;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
+import com.rizwill.rizwill_apartelle.Entity.VisitorLog;
+import com.rizwill.rizwill_apartelle.Enum.VisitorEntryStatus;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -12,14 +15,16 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import com.rizwill.rizwill_apartelle.Entity.VisitorEntryStatus;
-import com.rizwill.rizwill_apartelle.Entity.VisitorLog;
 
 public interface VisitorLogRepository extends JpaRepository<VisitorLog, Long>, JpaSpecificationExecutor<VisitorLog> {
 
 	@Override
-	@EntityGraph(attributePaths = {"tenant", "recordedBy", "matchedBlocklistEntry"})
+	@EntityGraph(attributePaths = {"tenant", "tenant.room", "recordedBy", "matchedBlocklistEntry"})
 	Page<VisitorLog> findAll(Specification<VisitorLog> spec, Pageable pageable);
+
+	@Override
+	@EntityGraph(attributePaths = {"tenant", "tenant.room", "recordedBy", "matchedBlocklistEntry"})
+	Optional<VisitorLog> findById(Long id);
 
 	long countByMatchedBlocklistEntryIdAndStatus(Long entryId, VisitorEntryStatus status);
 
@@ -39,9 +44,7 @@ public interface VisitorLogRepository extends JpaRepository<VisitorLog, Long>, J
 
 	boolean existsByContactNumberAndStatusAndTimeOutIsNullAndIdNot(String contactNumber, VisitorEntryStatus status, Long id);
 
-	boolean existsByNormalizedNameAndStatusAndTimeOutIsNull(String normalizedName, VisitorEntryStatus status);
-
-	boolean existsByNormalizedNameAndStatusAndTimeOutIsNullAndIdNot(String normalizedName, VisitorEntryStatus status, Long id);
+	List<VisitorLog> findByStatusAndTimeOutIsNull(VisitorEntryStatus status);
 
 	long countByStatusAndTimeInGreaterThanEqualAndTimeInLessThan(
 			VisitorEntryStatus status,
@@ -57,13 +60,11 @@ public interface VisitorLogRepository extends JpaRepository<VisitorLog, Long>, J
 			SELECT v
 			FROM VisitorLog v
 			WHERE LOWER(v.visitorName) LIKE :rawPattern ESCAPE '\\'
-			   OR (:normPattern IS NOT NULL AND v.normalizedName LIKE :normPattern ESCAPE '\\')
 			   OR (:phonePattern IS NOT NULL AND v.contactNumber IS NOT NULL AND v.contactNumber LIKE :phonePattern ESCAPE '\\')
 			ORDER BY v.timeIn DESC, v.id DESC
 			""")
 	List<VisitorLog> findMatchingForSuggestions(
 			@Param("rawPattern") String rawPattern,
-			@Param("normPattern") String normPattern,
 			@Param("phonePattern") String phonePattern,
 			Pageable pageable
 	);
@@ -72,11 +73,11 @@ public interface VisitorLogRepository extends JpaRepository<VisitorLog, Long>, J
 			SELECT COUNT(v)
 			FROM VisitorLog v
 			WHERE v.status = :status
-			  AND (v.normalizedName = :normName OR (:phone IS NOT NULL AND v.contactNumber = :phone))
+			  AND (LOWER(v.visitorName) = LOWER(:visitorName) OR (:phone IS NOT NULL AND v.contactNumber = :phone))
 			""")
-	long countByStatusAndNormalizedNameOrContactNumber(
+	long countByStatusAndVisitorNameOrContactNumber(
 			@Param("status") VisitorEntryStatus status,
-			@Param("normName") String normName,
+			@Param("visitorName") String visitorName,
 			@Param("phone") String phone
 	);
 }

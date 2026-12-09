@@ -60,7 +60,6 @@ public class VisitorController {
 			@RequestParam(required = false) String search,
 			@RequestParam(required = false) Boolean currentlyInside,
 			@RequestParam(required = false) Boolean denied,
-			@RequestParam(required = false) Boolean deniedByName,
 			@RequestParam(defaultValue = "0") int page,
 			@RequestParam(defaultValue = "20") int size
 	) {
@@ -75,7 +74,6 @@ public class VisitorController {
 				effectiveSearch,
 				currentlyInside,
 				denied,
-				deniedByName,
 				pageable
 		);
 	}
