@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { FormField } from './FormField';
 import { ModalDialog } from './ModalDialog';
 export function ConfirmDialog({ open, onClose, onConfirm, title, message, confirmLabel = 'Confirm', cancelLabel = 'Cancel', variant = 'primary', requireReason = false, minReasonLength = 0, reasonLabel = 'Reason', reasonPlaceholder = 'Enter the reason for this action', loading = false, }) {
@@ -6,7 +6,7 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, message, confir
     const [reason, setReason] = useState('');
     const [reasonError, setReasonError] = useState(null);
     const submittingRef = useRef(false);
-    const reasonId = useId();
+    const reasonId = 'confirm-dialog-reason';
     if (open !== prevOpen) {
         setPrevOpen(open);
         if (!open) {
@@ -41,7 +41,6 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, message, confir
             setReason('');
         }
         catch {
-            // Callers handle error feedback; prevent unhandled promise rejection
         }
         finally {
             submittingRef.current = false;
@@ -54,11 +53,11 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, message, confir
         </p>
 
         {requireReason && (<FormField id={reasonId} label={reasonLabel} required error={reasonError}>
-            {(fieldProps) => (<textarea {...fieldProps} className="form-textarea" value={reason} onChange={(e) => {
+            <textarea id={reasonId} className="form-textarea" value={reason} onChange={(e) => {
                     setReason(e.target.value);
                     if (reasonError)
                         setReasonError(null);
-                }} placeholder={reasonPlaceholder} required autoFocus disabled={loading}/>)}
+                }} placeholder={reasonPlaceholder} required autoFocus disabled={loading} aria-invalid={Boolean(reasonError)}/>
           </FormField>)}
 
         <div className="button-row button-row--end" style={{ marginBlockStart: 'var(--space-4)' }}>

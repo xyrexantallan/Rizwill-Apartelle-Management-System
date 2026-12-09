@@ -26,7 +26,6 @@ export function setAuthToken(token) {
         window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
     }
     catch {
-        // Storage unavailable (e.g. private browsing restrictions)
     }
 }
 export function clearAuthToken() {
@@ -34,7 +33,6 @@ export function clearAuthToken() {
         window.localStorage.removeItem(TOKEN_STORAGE_KEY);
     }
     catch {
-        // Ignore storage errors
     }
 }
 export class ApiError extends Error {
@@ -79,7 +77,6 @@ function stripApiPrefix(urlOrPath) {
             pathname = new URL(pathname).pathname;
         }
         catch {
-            // Keep original value if URL parsing fails
         }
     }
     return pathname.startsWith('/api/') ? pathname.slice(4) : pathname;
@@ -143,7 +140,6 @@ export async function apiRequest(path, options = {}) {
                 };
             }
             catch {
-                // Keep fallback payload
             }
         }
         const normalizedPath = stripApiPrefix(url);
@@ -178,89 +174,4 @@ export function apiPatch(path, body, options) {
 }
 export function apiDelete(path, options) {
     return apiRequest(path, { ...options, method: 'DELETE' });
-}
-export function createIdempotencyKey() {
-    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-        return crypto.randomUUID();
-    }
-    return `idem-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
-}
-function parseFilenameFromDisposition(header, fallback) {
-    if (!header)
-        return fallback;
-    const utf8Match = /filename\*=UTF-8''([^;\n]+)/i.exec(header);
-    if (utf8Match && utf8Match[1]) {
-        try {
-            return decodeURIComponent(utf8Match[1].trim());
-        }
-        catch {
-            // Fall through to plain filename match
-        }
-    }
-    const plainMatch = /filename="?([^";\n]+)"?/i.exec(header);
-    return plainMatch && plainMatch[1] ? plainMatch[1].trim() : fallback;
-}
-export async function apiDownloadCsv(path, fallbackFilename = 'export.csv') {
-    const headers = new Headers({ Accept: 'text/csv, */*' });
-    const token = getAuthToken();
-    if (token) {
-        headers.set('Authorization', `Bearer ${token}`);
-    }
-    const url = normalizePath(path);
-    let response;
-    try {
-        response = await fetch(url, { method: 'GET', headers });
-    }
-    catch {
-        throw new ApiError({
-            status: 0,
-            code: 'NETWORK_ERROR',
-            message: 'Unable to reach the server. Check your connection and try again.',
-        });
-    }
-    if (!response.ok) {
-        let payload = {
-            status: response.status,
-            code: response.status === 401 ? 'UNAUTHORIZED' : response.status === 403 ? 'FORBIDDEN' : 'EXPORT_ERROR',
-            message: response.statusText || 'Unable to export CSV.',
-        };
-        const contentType = response.headers.get('content-type') ?? '';
-        if (contentType.includes('application/json')) {
-            try {
-                const parsed = await response.json();
-                payload = {
-                    status: parsed.status ?? response.status,
-                    code: parsed.code ?? payload.code,
-                    message: parsed.message ?? payload.message,
-                    fieldErrors: parsed.fieldErrors ?? null,
-                    details: parsed.details ?? null,
-                    timestamp: parsed.timestamp,
-                };
-            }
-            catch {
-                // Keep fallback payload
-            }
-        }
-        if (response.status === 401) {
-            notifyUnauthorized();
-        }
-        throw new ApiError(payload);
-    }
-    const blob = await response.blob();
-    const filename = parseFilenameFromDisposition(response.headers.get('content-disposition'), fallbackFilename);
-    const objectUrl = window.URL.createObjectURL(blob);
-    try {
-        const anchor = document.createElement('a');
-        anchor.href = objectUrl;
-        anchor.download = filename;
-        document.body.appendChild(anchor);
-        anchor.click();
-        anchor.remove();
-    }
-    finally {
-        window.setTimeout(() => {
-            window.URL.revokeObjectURL(objectUrl);
-        }, 1000);
-    }
-    return filename;
 }

@@ -1,6 +1,6 @@
 import { Suspense, createContext, useContext, useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { AlertCircle, Banknote, BedDouble, CheckSquare, ClipboardCheck, FileText, History, LayoutDashboard, LogOut, Menu, Receipt, Settings, ShieldBan, UserCircle, Users, Wrench, } from 'lucide-react';
+import { AlertCircle, Banknote, BedDouble, CheckSquare, ClipboardCheck, FileText, LayoutDashboard, LogOut, Menu, Receipt, ShieldBan, UserCircle, Users, Wrench, } from 'lucide-react';
 import { useAuth } from '../context/useAuth';
 import { getTodayPhDisplay, getTodayPhIso } from '../utils/format';
 import { LoadingState } from './LoadingState';
@@ -52,8 +52,6 @@ const NAV_GROUPS = [
         landlordOnly: true,
         items: [
             { to: '/users', label: 'User management', Icon: Users, landlordOnly: true },
-            { to: '/audit', label: 'Audit trail', Icon: History, landlordOnly: true },
-            { to: '/settings', label: 'Settings', Icon: Settings, landlordOnly: true },
         ],
     },
 ];
@@ -63,8 +61,6 @@ function ShellChrome({ children }) {
     const routeKey = `${location.pathname}${location.search}`;
     const [moreOpenedAt, setMoreOpenedAt] = useState(null);
     const moreOpen = moreOpenedAt === routeKey;
-    // Reset the main page viewport to the top on navigation while keeping
-    // the persistent desktop sidebar's own scroll position intact.
     useEffect(() => {
         window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     }, [location.pathname]);
@@ -81,7 +77,6 @@ function ShellChrome({ children }) {
         Skip to main content
       </a>
 
-      {/* Desktop Left Sidebar — stays mounted across routes inside AppLayout */}
       <aside className="app-sidebar">
         <Link to="/dashboard" className="sidebar-brand">
           <span className="sidebar-brand-mark" aria-hidden="true">
@@ -123,10 +118,8 @@ function ShellChrome({ children }) {
         </div>
       </aside>
 
-      {/* Main Ledger Paper Area */}
       <main className="app-main">{children}</main>
 
-      {/* Mobile Bottom Tab Bar (< 768px) */}
       <nav className="app-bottom-nav" aria-label="Mobile quick">
         <NavLink to="/dashboard" end className="bottom-nav-item">
           <LayoutDashboard size={20} aria-hidden="true"/>
@@ -150,7 +143,6 @@ function ShellChrome({ children }) {
         </button>
       </nav>
 
-      {/* Mobile More Sheet */}
       <ModalDialog open={moreOpen} onClose={() => setMoreOpenedAt(null)} title="More sections" description={user ? `${user.fullName} (${user.role === 'LANDLORD' ? 'Landlord' : 'Caretaker'})` : undefined} size="sm">
         <div className="more-drawer-list">
           <div className="more-drawer-group">
@@ -199,14 +191,6 @@ function ShellChrome({ children }) {
                 <Users size={18} aria-hidden="true"/>
                 <span>User management</span>
               </Link>
-              <Link to="/audit" className="more-drawer-link" onClick={() => setMoreOpenedAt(null)}>
-                <History size={18} aria-hidden="true"/>
-                <span>Audit trail</span>
-              </Link>
-              <Link to="/settings" className="more-drawer-link" onClick={() => setMoreOpenedAt(null)}>
-                <Settings size={18} aria-hidden="true"/>
-                <span>Settings</span>
-              </Link>
             </div>)}
 
           <div className="more-drawer-group">
@@ -235,7 +219,6 @@ export function AppLayout() {
 }
 export function AppShell({ title, subtitle, headerActions, children, }) {
     const insideLayout = useContext(AppLayoutContext);
-    // Keep document title synchronized on route/view transitions (WCAG 2.4.2)
     useEffect(() => {
         document.title = `${title} | Rizwill Apartelle`;
     }, [title]);
