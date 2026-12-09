@@ -4,7 +4,7 @@ import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
-import com.rizwill.rizwill_apartelle.Entity.Role;
+import com.rizwill.rizwill_apartelle.Enum.Role;
 import com.rizwill.rizwill_apartelle.Entity.User;
 
 public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificationExecutor<User> {

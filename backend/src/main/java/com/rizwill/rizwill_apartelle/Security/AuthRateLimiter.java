@@ -9,9 +9,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
-/**
- * Simple in-memory fixed-window rate limiter for public authentication endpoints.
- */
 @Component
 public class AuthRateLimiter {
 

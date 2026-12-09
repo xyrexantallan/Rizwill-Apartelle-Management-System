@@ -16,7 +16,6 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -68,11 +67,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
 		Claims claims;
 		Long userId;
-		long tokenVersion;
 		try {
 			claims = jwtService.parseClaims(token);
 			userId = jwtService.extractUserId(claims);
-			tokenVersion = jwtService.extractTokenVersion(claims);
 		} catch (JwtException | IllegalArgumentException ex) {
 			writeJsonError(response, HttpStatus.UNAUTHORIZED, "INVALID_TOKEN", "Session expired or invalid. Please log in again.");
 			return;
@@ -89,19 +86,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 			writeJsonError(response, HttpStatus.UNAUTHORIZED, "ACCOUNT_DISABLED", "Your account has been disabled. Contact the Landlord.");
 			return;
 		}
-		if (user.getTokenVersion() != tokenVersion) {
-			writeJsonError(response, HttpStatus.UNAUTHORIZED, "TOKEN_REVOKED", "Your session has ended. Please log in again.");
-			return;
-		}
-		if (user.isMustChangePassword() && !isAllowedWhenPasswordChangeRequired(request)) {
-			writeJsonError(
-					response,
-					HttpStatus.FORBIDDEN,
-					"PASSWORD_CHANGE_REQUIRED",
-					"You must change your temporary password before continuing."
-			);
-			return;
-		}
 
 		UserPrincipal principal = new UserPrincipal(user);
 		UsernamePasswordAuthenticationToken authentication =
@@ -110,23 +94,6 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 		SecurityContextHolder.getContext().setAuthentication(authentication);
 
 		filterChain.doFilter(request, response);
-	}
-
-	private static boolean isAllowedWhenPasswordChangeRequired(HttpServletRequest request) {
-		String method = request.getMethod();
-		String path = resolveApplicationPath(request);
-		return (HttpMethod.GET.matches(method) && "/api/account".equals(path))
-				|| (HttpMethod.POST.matches(method) && "/api/account/change-password".equals(path))
-				|| (HttpMethod.POST.matches(method) && "/api/auth/logout".equals(path));
-	}
-
-	private static String resolveApplicationPath(HttpServletRequest request) {
-		String uri = request.getRequestURI();
-		String contextPath = request.getContextPath();
-		if (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath)) {
-			return uri.substring(contextPath.length());
-		}
-		return uri;
 	}
 
 	private void writeJsonError(
