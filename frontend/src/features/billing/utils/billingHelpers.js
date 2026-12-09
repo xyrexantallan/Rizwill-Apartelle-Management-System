@@ -1,4 +1,4 @@
-import { formatPeso, formatPhYearMonth, getCurrentPhYearMonth, getTodayPhIso } from '../utils/format';
+import { formatPeso, formatPhYearMonth, getCurrentPhYearMonth, getTodayPhIso } from '../../../shared/utils/format';
 export { getCurrentPhYearMonth };
 export function formatBillingMonth(billingMonth, short = false) {
     return formatPhYearMonth(billingMonth, short);
@@ -15,7 +15,6 @@ export function getDefaultDueDateForMonth(billingMonth, defaultDueDay = 5) {
     const targetDate = `${match[1]}-${match[2]}-${String(clampedDay).padStart(2, '0')}`;
     const today = getTodayPhIso();
     if (billingMonth === today.slice(0, 7) && today > targetDate) {
-        // Use end of month so newly created mid-month bills are not immediately overdue
         return `${match[1]}-${match[2]}-${String(lastDay).padStart(2, '0')}`;
     }
     return targetDate;
@@ -26,7 +25,6 @@ export function getMaxDueDateForMonth(billingMonth) {
         return null;
     const year = Number(match[1]);
     const month = Number(match[2]);
-    // End of (billingMonth + 3 months), handling year rollover via Date.UTC
     const lastDayDate = new Date(Date.UTC(year, month + 3, 0));
     const maxY = lastDayDate.getUTCFullYear();
     const maxM = String(lastDayDate.getUTCMonth() + 1).padStart(2, '0');
@@ -41,10 +39,8 @@ export function normalizePaymentReference(raw) {
 export function isFakePaymentReference(normalized) {
     if (!normalized)
         return true;
-    // All identical characters (e.g., 000000000)
     if (/^(.)\1+$/.test(normalized))
         return true;
-    // 6+ consecutive identical characters anywhere (e.g., BPI000000)
     let run = 1;
     for (let i = 1; i < normalized.length; i++) {
         if (normalized[i] === normalized[i - 1]) {
@@ -56,7 +52,6 @@ export function isFakePaymentReference(normalized) {
             run = 1;
         }
     }
-    // Repeated 2-char or 3-char pattern across entire string (e.g., 1212121212, AB1AB1AB1)
     for (const period of [2, 3]) {
         if (normalized.length >= period * 2) {
             let matches = true;
@@ -70,7 +65,6 @@ export function isFakePaymentReference(normalized) {
                 return true;
         }
     }
-    // 6+ strictly ascending or descending sequential digits/letters
     let asc = 1;
     let desc = 1;
     for (let i = 1; i < normalized.length; i++) {
@@ -159,7 +153,7 @@ import {
     extractApiErrorMessage,
     extractFieldErrors,
     safeRoomStatus,
-} from '../utils/apiHelpers';
+} from '../../../shared/utils/apiHelpers';
 
 export { extractApiErrorMessage, extractFieldErrors, safeRoomStatus };
 
@@ -192,63 +186,6 @@ export function parseRequiredMoney(raw) {
     if (!Number.isFinite(num))
         return null;
     return Math.round(num * 100) / 100;
-}
-export function hasUtilityBreakdown(record) {
-    if (!record)
-        return false;
-    return record.electricityAmount != null || record.waterAmount != null;
-}
-export function formatMeterReadingLine(prev, curr, rate, consumption, unit) {
-    if (prev == null || curr == null || rate == null)
-        return null;
-    const p = Number(prev);
-    const c = Number(curr);
-    const r = Number(rate);
-    const used = consumption != null ? Number(consumption) : Math.round((c - p) * 100) / 100;
-    if (!Number.isFinite(p) || !Number.isFinite(c) || !Number.isFinite(r))
-        return null;
-    return `${p.toFixed(2)} → ${c.toFixed(2)} ${unit} (${used.toFixed(2)} ${unit} × ${formatPeso(r)})`;
-}
-export function computeMeterAmount(prevStr, currStr, rateStr) {
-    const pTrim = (prevStr ?? '').trim();
-    const cTrim = (currStr ?? '').trim();
-    const rTrim = (rateStr ?? '').trim();
-    if (!pTrim && !cTrim) {
-        return { filled: false, valid: true, consumption: 0, amount: 0, error: undefined };
-    }
-    if (!pTrim || !cTrim || !rTrim) {
-        return {
-            filled: true,
-            valid: false,
-            consumption: null,
-            amount: null,
-            error: 'Enter previous reading, current reading, and rate.',
-        };
-    }
-    const prev = Number(pTrim);
-    const curr = Number(cTrim);
-    const rate = Number(rTrim);
-    if (!Number.isFinite(prev) || prev < 0 || !Number.isFinite(curr) || curr < 0 || !Number.isFinite(rate) || rate < 0) {
-        return {
-            filled: true,
-            valid: false,
-            consumption: null,
-            amount: null,
-            error: 'Meter readings and rate must be 0 or higher.',
-        };
-    }
-    if (curr < prev) {
-        return {
-            filled: true,
-            valid: false,
-            consumption: null,
-            amount: null,
-            error: 'Current reading cannot be lower than previous reading.',
-        };
-    }
-    const consumption = Math.round((curr - prev) * 100) / 100;
-    const amount = Math.round(consumption * rate * 100) / 100;
-    return { filled: true, valid: true, consumption, amount, error: undefined };
 }
 export function getPhMonthDateRange() {
     const today = getTodayPhIso();

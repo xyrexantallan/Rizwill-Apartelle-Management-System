@@ -6,6 +6,8 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
+import com.rizwill.rizwill_apartelle.Entity.Bill;
+import com.rizwill.rizwill_apartelle.Enum.BillStatus;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -17,17 +19,15 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-import com.rizwill.rizwill_apartelle.Entity.Bill;
-import com.rizwill.rizwill_apartelle.Entity.BillStatus;
 
 public interface BillRepository extends JpaRepository<Bill, Long>, JpaSpecificationExecutor<Bill> {
 
 	@Override
-	@EntityGraph(attributePaths = {"tenant", "room", "createdBy", "voidedBy"})
+	@EntityGraph(attributePaths = {"tenant", "room"})
 	Page<Bill> findAll(Specification<Bill> spec, Pageable pageable);
 
 	@Override
-	@EntityGraph(attributePaths = {"tenant", "room", "createdBy", "voidedBy"})
+	@EntityGraph(attributePaths = {"tenant", "room"})
 	List<Bill> findAll(Specification<Bill> spec, Sort sort);
 
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
@@ -38,8 +38,6 @@ public interface BillRepository extends JpaRepository<Bill, Long>, JpaSpecificat
 			select b from Bill b
 			join fetch b.tenant t
 			join fetch b.room r
-			join fetch b.createdBy cb
-			left join fetch b.voidedBy vb
 			where b.id = :id
 			""")
 	Optional<Bill> findByIdWithDetails(@Param("id") Long id);
@@ -50,8 +48,6 @@ public interface BillRepository extends JpaRepository<Bill, Long>, JpaSpecificat
 			select b from Bill b
 			join fetch b.tenant t
 			join fetch b.room r
-			join fetch b.createdBy cb
-			left join fetch b.voidedBy vb
 			where b.status in :statuses and b.dueDate < :today
 			order by b.dueDate asc, b.id asc
 			""")
@@ -61,10 +57,8 @@ public interface BillRepository extends JpaRepository<Bill, Long>, JpaSpecificat
 			select b from Bill b
 			join fetch b.tenant t
 			join fetch b.room r
-			join fetch b.createdBy cb
-			left join fetch b.voidedBy vb
 			where b.tenant.id = :tenantId
-			order by b.billingMonth desc, b.createdAt desc, b.id desc
+			order by b.billingMonth desc, b.id desc
 			""")
 	List<Bill> findByTenantIdWithDetails(@Param("tenantId") Long tenantId);
 
@@ -92,30 +86,8 @@ public interface BillRepository extends JpaRepository<Bill, Long>, JpaSpecificat
 			select b from Bill b
 			join fetch b.tenant t
 			join fetch b.room r
-			join fetch b.createdBy cb
-			left join fetch b.voidedBy vb
 			where b.status in :statuses
 			order by b.dueDate asc, b.id asc
 			""")
 	List<Bill> findByStatusInWithDetails(@Param("statuses") Collection<BillStatus> statuses);
-
-	@Query("select distinct b.tenant.id from Bill b where b.billingMonth = :billingMonth and b.status <> :excludedStatus")
-	List<Long> findBilledTenantIdsForMonth(
-			@Param("billingMonth") String billingMonth,
-			@Param("excludedStatus") BillStatus excludedStatus
-	);
-
-	@Query("""
-			select b from Bill b
-			join fetch b.room r
-			where b.tenant.id in :tenantIds
-			  and b.status <> :excludedStatus
-			  and b.billingMonth < :billingMonth
-			order by b.tenant.id asc, b.billingMonth desc, b.createdAt desc, b.id desc
-			""")
-	List<Bill> findLatestNonVoidedForTenants(
-			@Param("tenantIds") Collection<Long> tenantIds,
-			@Param("excludedStatus") BillStatus excludedStatus,
-			@Param("billingMonth") String billingMonth
-	);
 }
