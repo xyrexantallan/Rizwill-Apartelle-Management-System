@@ -23,7 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.rizwill.rizwill_apartelle.Entity.Bill;
 import com.rizwill.rizwill_apartelle.Repository.BillRepository;
-import com.rizwill.rizwill_apartelle.Entity.BillStatus;
+import com.rizwill.rizwill_apartelle.Enum.BillStatus;
 import com.rizwill.rizwill_apartelle.Repository.PaymentRepository;
 
 @Service

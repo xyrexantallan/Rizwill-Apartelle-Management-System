@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Check, CheckCircle2, Copy, CreditCard, Download, FileText, Phone } from 'lucide-react';
-import '../styles/pages-money.css';
-import { apiDownloadCsv, apiGet } from '../api/client';
-import { AlertBanner, AppShell, EmptyState, KeyTag, LoadingState, PesoAmount, ResponsiveTable, StatusChip, } from '../components';
-import { formatPhDate, formatPhPhoneDisplay, normalizePhPhone } from '../utils/format';
-import { buildOverdueReminderText, extractApiErrorMessage, formatBillingMonth, safeRoomStatus, } from './billingHelpers';
+import { Check, CheckCircle2, Copy, CreditCard, FileText } from 'lucide-react';
+import '../../../styles/pages-money.css';
+import { apiGet } from '../../../shared/api/client';
+import { AlertBanner, AppShell, EmptyState, KeyTag, LoadingState, PesoAmount, ResponsiveTable, StatusChip, } from '../../../shared/components';
+import { formatPhDate, formatPhPhoneDisplay } from '../../../shared/utils/format';
+import { buildOverdueReminderText, extractApiErrorMessage, formatBillingMonth, safeRoomStatus, } from '../utils/billingHelpers';
 async function copyTextToClipboard(text) {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         await navigator.clipboard.writeText(text);
@@ -25,8 +25,7 @@ export function OverdueBillsPage() {
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
-    const [exporting, setExporting] = useState(false);
-    const [exportError, setExportError] = useState(null);
+    const [copyError, setCopyError] = useState(null);
     const [copiedTenantId, setCopiedTenantId] = useState(null);
     const [refreshTick, setRefreshTick] = useState(0);
     const copyTimerRef = useRef(null);
@@ -65,21 +64,6 @@ export function OverdueBillsPage() {
             cancelled = true;
         };
     }, [refreshTick]);
-    const handleExportCsv = async () => {
-        if (exporting)
-            return;
-        setExporting(true);
-        setExportError(null);
-        try {
-            await apiDownloadCsv('/bills/overdue/export.csv', 'rizwill-overdue-bills.csv');
-        }
-        catch (err) {
-            setExportError(extractApiErrorMessage(err, 'Unable to export overdue bills CSV.'));
-        }
-        finally {
-            setExporting(false);
-        }
-    };
     const handleCopyReminder = async (group) => {
         try {
             await copyTextToClipboard(buildOverdueReminderText(group));
@@ -92,19 +76,16 @@ export function OverdueBillsPage() {
             }, 2500);
         }
         catch {
-            setExportError('Could not copy reminder text to clipboard.');
+            setCopyError('Could not copy reminder text to clipboard.');
         }
     };
     const sortedTenants = data
         ? [...data.tenants].sort((a, b) => b.oldestDaysOverdue - a.oldestDaysOverdue)
         : [];
-    return (<AppShell title="Overdue bills" subtitle="Who owes rent past its due date, longest overdue first" headerActions={<button type="button" className="btn btn-sm btn-secondary" onClick={() => void handleExportCsv()} disabled={exporting || loading}>
-          <Download size={15} aria-hidden="true"/>
-          <span>{exporting ? 'Exporting…' : 'Export CSV'}</span>
-        </button>}>
+    return (<AppShell title="Overdue bills" subtitle="Who owes rent past its due date, longest overdue first">
       {error && (<AlertBanner variant="error" title="Could not load overdue bills" message={error} primaryAction={{ label: 'Try again', onClick: handleRefresh }}/>)}
 
-      {exportError && (<AlertBanner variant="error" title="Export failed" message={exportError} onDismiss={() => setExportError(null)}/>)}
+      {copyError && (<AlertBanner variant="error" title="Copy failed" message={copyError} onDismiss={() => setCopyError(null)}/>)}
 
       {loading && !data ? (<LoadingState label="Loading overdue bills"/>) : !data || data.overdueBillCount === 0 || sortedTenants.length === 0 ? (<EmptyState icon={<CheckCircle2 size={34} strokeWidth={1.6}/>} title="Nobody is overdue" description="Every bill that is due has been paid. Nice work."/>) : (<>
           <div className="ledger-toolbar-row">
@@ -129,9 +110,6 @@ export function OverdueBillsPage() {
                 gap: 'var(--space-4)',
             }}>
             {sortedTenants.map((group) => {
-                const dialNumber = group.contactNumber
-                    ? normalizePhPhone(group.contactNumber)
-                    : '';
                 const isCopied = copiedTenantId === group.tenantId;
                 return (<section key={group.tenantId} className="ledger-panel" aria-label={`Overdue bills for ${group.tenantName}`}>
                   <div className="ledger-panel-header" style={{
@@ -149,6 +127,9 @@ export function OverdueBillsPage() {
                     }}>
                       <h2 style={{ fontSize: 'var(--text-md)' }}>{group.tenantName}</h2>
                       {group.roomNumber && (<KeyTag roomNumber={group.roomNumber} status={safeRoomStatus(group.roomStatus)} size="sm"/>)}
+                      {group.contactNumber && (<span className="text-sm text-muted tabular-nums">
+                          {formatPhPhoneDisplay(group.contactNumber)}
+                        </span>)}
                       <span className="tabular-nums text-sm" style={{
                         color: 'var(--color-stamp-red)',
                         fontWeight: 600,
@@ -164,10 +145,6 @@ export function OverdueBillsPage() {
                         alignItems: 'center',
                         gap: 'var(--space-2)',
                     }}>
-                      {group.contactNumber && (<a href={`tel:${dialNumber}`} className="btn btn-sm btn-secondary money-touch-target tabular-nums" aria-label={`Call ${group.tenantName} at ${formatPhPhoneDisplay(group.contactNumber)}`}>
-                          <Phone size={15} aria-hidden="true"/>
-                          <span>{formatPhPhoneDisplay(group.contactNumber)}</span>
-                        </a>)}
                       <button type="button" className="btn btn-sm btn-secondary money-touch-target" onClick={() => void handleCopyReminder(group)} aria-live="polite">
                         {isCopied ? (<>
                             <Check size={15} aria-hidden="true"/>

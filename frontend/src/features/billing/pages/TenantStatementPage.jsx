@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Phone, Printer } from 'lucide-react';
-import '../styles/pages-money.css';
-import { apiGet } from '../api/client';
-import { AlertBanner, AppShell, EmptyState, KeyTag, LoadingState, PesoAmount, ResponsiveTable, RubberStamp, StatusChip, } from '../components';
-import { formatPhDate, formatPhDateTime, formatPhPhoneDisplay, normalizePhPhone, } from '../utils/format';
-import { extractApiErrorMessage, formatBillingMonth, formatMeterReadingLine, formatPaymentMethod, hasUtilityBreakdown, safeRoomStatus, } from './billingHelpers';
+import { Printer } from 'lucide-react';
+import '../../../styles/pages-money.css';
+import { apiGet } from '../../../shared/api/client';
+import { AlertBanner, AppShell, EmptyState, KeyTag, LoadingState, PesoAmount, ResponsiveTable, RubberStamp, StatusChip, } from '../../../shared/components';
+import { formatPhDate, formatPhDateTime, formatPhPhoneDisplay } from '../../../shared/utils/format';
+import { extractApiErrorMessage, formatBillingMonth, formatPaymentMethod, safeRoomStatus, } from '../utils/billingHelpers';
 export function TenantStatementPage() {
     const { id } = useParams();
     const [statement, setStatement] = useState(null);
@@ -60,7 +60,6 @@ export function TenantStatementPage() {
       {loading ? (<LoadingState label="Loading statement of account"/>) : !statement ? (<EmptyState title="Statement unavailable" description="We could not find a statement of account for this tenant." action={<Link to="/tenants" className="btn btn-secondary">
               Back to tenants
             </Link>}/>) : (<div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-          {/* Statement Letterhead & Tenant Profile */}
           <section className="sheet-section">
             <div style={{
                 display: 'flex',
@@ -94,10 +93,7 @@ export function TenantStatementPage() {
               <div className="audit-meta-item">
                 <span className="audit-meta-label">Contact number</span>
                 <span className="audit-meta-value tabular-nums">
-                  {statement.contactNumber ? (<a href={`tel:${normalizePhPhone(statement.contactNumber)}`} className="money-tel-link">
-                      <Phone size={14} className="no-print" aria-hidden="true"/>
-                      <span>{formatPhPhoneDisplay(statement.contactNumber)}</span>
-                    </a>) : ('—')}
+                  {statement.contactNumber ? formatPhPhoneDisplay(statement.contactNumber) : '—'}
                 </span>
               </div>
 
@@ -130,7 +126,6 @@ export function TenantStatementPage() {
             </div>
           </section>
 
-          {/* Account Summary Ledger (flat ruled table, no stat cards) */}
           <section className="sheet-section">
             <div className="sheet-section-header">
               <h3>Account summary</h3>
@@ -187,7 +182,6 @@ export function TenantStatementPage() {
             </div>
           </section>
 
-          {/* Bills Ledger */}
           <section className="sheet-section">
             <div className="sheet-section-header">
               <h3>Bills ledger</h3>
@@ -221,16 +215,7 @@ export function TenantStatementPage() {
                         </div>
                         <div className="text-sm text-muted tabular-nums">
                           Rent <PesoAmount amount={bill.rentAmount}/>
-                          {hasUtilityBreakdown(bill) ? (<>
-                              {Number(bill.electricityAmount ?? 0) > 0 && (<>
-                                  {' '}
-                                  · Electricity <PesoAmount amount={bill.electricityAmount}/>
-                                </>)}
-                              {Number(bill.waterAmount ?? 0) > 0 && (<>
-                                  {' '}
-                                  · Water <PesoAmount amount={bill.waterAmount}/>
-                                </>)}
-                            </>) : Number(bill.utilitiesAmount) > 0 ? (<>
+                          {Number(bill.utilitiesAmount) > 0 ? (<>
                               {' '}
                               · Utilities <PesoAmount amount={bill.utilitiesAmount}/>
                             </>) : null}
@@ -239,20 +224,11 @@ export function TenantStatementPage() {
                               · Other <PesoAmount amount={bill.otherChargesAmount}/>
                             </>) : null}
                         </div>
-                        {formatMeterReadingLine(bill.electricityPrevReading, bill.electricityCurrReading, bill.electricityRate, bill.electricityConsumption, 'kWh') && (<div className="text-sm text-muted tabular-nums">
-                            Elec meter: {formatMeterReadingLine(bill.electricityPrevReading, bill.electricityCurrReading, bill.electricityRate, bill.electricityConsumption, 'kWh')}
-                          </div>)}
-                        {formatMeterReadingLine(bill.waterPrevReading, bill.waterCurrReading, bill.waterRate, bill.waterConsumption, 'm³') && (<div className="text-sm text-muted tabular-nums">
-                            Water meter: {formatMeterReadingLine(bill.waterPrevReading, bill.waterCurrReading, bill.waterRate, bill.waterConsumption, 'm³')}
-                          </div>)}
                         {bill.status === 'VOIDED' && bill.voidReason && (<div className="text-sm" style={{
                             color: 'var(--color-stamp-red)',
                             marginBlockStart: '2px',
                         }}>
                             Voided: {bill.voidReason}
-                            {bill.voidPaymentHandlingNote
-                            ? ` (${bill.voidPaymentHandlingNote})`
-                            : ''}
                           </div>)}
                       </td>
                       <td data-label="Due date" className="col-date">
@@ -278,7 +254,6 @@ export function TenantStatementPage() {
               </ResponsiveTable>)}
           </section>
 
-          {/* Payments Ledger */}
           <section className="sheet-section">
             <div className="sheet-section-header">
               <h3>Payments ledger</h3>
